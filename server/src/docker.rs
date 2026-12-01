@@ -1,0 +1,211 @@
+//! the docker half of hosting: one itzg/minecraft-server container per
+//! server, with its data directory bind-mounted and its port published.
+//!
+//! itzg's image does all the minecraft-specific installing (server jar,
+//! loader, .mrpack contents); this module only decides the image tag, the
+//! environment and the mounts.
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use bollard::container::{
+    Config, CreateContainerOptions, InspectContainerOptions, LogOutput, LogsOptions, RemoveContainerOptions,
+    StartContainerOptions, StopContainerOptions,
+};
+use bollard::image::CreateImageOptions;
+use bollard::models::{HostConfig, PortBinding};
+use bollard::Docker;
+use futures_util::{Stream, StreamExt};
+
+use crate::model::{Loader, Server};
+
+pub const IMAGE: &str = "itzg/minecraft-server";
+
+/// the java a minecraft version needs, as itzg image tags: 1.16 and older
+/// run on 8, 1.17 to 1.20.4 on 17, 1.20.5 and newer (and year-numbered
+/// releases like 26.1) on 21
+pub fn java_tag(game_version: &str) -> &'static str {
+    let numbers: Vec<u32> = game_version
+        .split(|character: char| !character.is_ascii_digit())
+        .filter(|part| !part.is_empty())
+        .filter_map(|part| part.parse().ok())
+        .collect();
+    match numbers.as_slice() {
+        [1, minor, ..] if *minor <= 16 => "java8",
+        [1, minor, ..] if *minor <= 19 => "java17",
+        [1, 20, patch, ..] if *patch <= 4 => "java17",
+        [1, 20] => "java17",
+        _ => "java21",
+    }
+}
+
+pub fn container_name(server_id: &str) -> String {
+    format!("fadedcraft-{server_id}")
+}
+
+/// environment for itzg; `has_pack` switches to installing /data/pack.mrpack
+pub fn environment(server: &Server, has_pack: bool, motd: &str) -> Vec<String> {
+    let mut variables = vec![
+        "EULA=TRUE".to_string(),
+        format!("VERSION={}", server.game_version),
+        format!("MEMORY={}", server.memory),
+        format!("MOTD={motd}"),
+        "ENABLE_RCON=true".to_string(),
+        "STOP_SERVER_ANNOUNCE_DELAY=0".to_string(),
+        // itzg otherwise re-downloads everything on every start
+        "SKIP_SERVER_PROPERTIES=false".to_string(),
+    ];
+    if has_pack {
+        variables.push("TYPE=MODRINTH".into());
+        variables.push("MODRINTH_MODPACK=/data/pack.mrpack".into());
+        // never ask modrinth to swap our pinned files for newer ones
+        variables.push("MODRINTH_DEFAULT_VERSION_TYPE=release".into());
+    } else {
+        variables.push(format!("TYPE={}", server.loader.server_type()));
+    }
+    if server.loader == Loader::Paper {
+        variables.push("PAPER_CHANNEL=default".into());
+    }
+    variables
+}
+
+pub async fn pull_image(docker: &Docker, tag: &str, mut on_progress: impl FnMut(String)) -> anyhow::Result<()> {
+    let mut stream = docker.create_image(
+        Some(CreateImageOptions { from_image: IMAGE, tag, ..Default::default() }),
+        None,
+        None,
+    );
+    while let Some(event) = stream.next().await {
+        let event = event?;
+        if let Some(status) = event.status {
+            on_progress(format!("[pull] {status} {}", event.progress.unwrap_or_default()).trim_end().to_string());
+        }
+    }
+    Ok(())
+}
+
+pub async fn create(docker: &Docker, server: &Server, data_directory: &Path, environment: Vec<String>) -> anyhow::Result<()> {
+    let port_key = "25565/tcp".to_string();
+    let mut labels = HashMap::new();
+    labels.insert("fadedcraft".to_string(), "server".to_string());
+    labels.insert("fadedcraft.server".to_string(), server.id.clone());
+    let config = Config {
+        image: Some(format!("{IMAGE}:{}", java_tag(&server.game_version))),
+        env: Some(environment),
+        labels: Some(labels),
+        exposed_ports: Some(HashMap::from([(port_key.clone(), HashMap::new())])),
+        host_config: Some(HostConfig {
+            binds: Some(vec![format!("{}:/data", data_directory.display())]),
+            port_bindings: Some(HashMap::from([(
+                port_key,
+                Some(vec![PortBinding { host_ip: Some("0.0.0.0".into()), host_port: Some(server.port.to_string()) }]),
+            )])),
+            ..Default::default()
+        }),
+        tty: Some(false),
+        ..Default::default()
+    };
+    docker
+        .create_container(Some(CreateContainerOptions { name: container_name(&server.id), platform: None }), config)
+        .await?;
+    Ok(())
+}
+
+pub async fn start(docker: &Docker, server_id: &str) -> anyhow::Result<()> {
+    docker.start_container(&container_name(server_id), None::<StartContainerOptions<String>>).await?;
+    Ok(())
+}
+
+pub async fn stop(docker: &Docker, server_id: &str) -> anyhow::Result<()> {
+    docker.stop_container(&container_name(server_id), Some(StopContainerOptions { t: 60 })).await?;
+    Ok(())
+}
+
+pub async fn remove(docker: &Docker, server_id: &str) -> anyhow::Result<()> {
+    let options = RemoveContainerOptions { force: true, v: true, ..Default::default() };
+    match docker.remove_container(&container_name(server_id), Some(options)).await {
+        Ok(()) => Ok(()),
+        Err(bollard::errors::Error::DockerResponseServerError { status_code: 404, .. }) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// (running, exit code) of the container, or None when it does not exist
+pub async fn state(docker: &Docker, server_id: &str) -> Option<(bool, i64)> {
+    let inspected = docker
+        .inspect_container(&container_name(server_id), None::<InspectContainerOptions>)
+        .await
+        .ok()?;
+    let state = inspected.state?;
+    Some((state.running.unwrap_or(false), state.exit_code.unwrap_or(0)))
+}
+
+/// the container's output as text lines, following until it exits
+pub fn follow_logs(docker: &Docker, server_id: &str, tail: &str) -> impl Stream<Item = String> {
+    let options = LogsOptions::<String> {
+        follow: true,
+        stdout: true,
+        stderr: true,
+        tail: tail.to_string(),
+        ..Default::default()
+    };
+    docker
+        .logs(&container_name(server_id), Some(options))
+        .filter_map(|chunk| async move {
+            match chunk {
+                Ok(LogOutput::StdOut { message } | LogOutput::StdErr { message } | LogOutput::Console { message }) => {
+                    Some(String::from_utf8_lossy(&message).to_string())
+                }
+                _ => None,
+            }
+        })
+        .flat_map(|text| {
+            futures_util::stream::iter(
+                text.lines()
+                    .map(|line| strip_ansi(line).trim_end().to_string())
+                    .filter(|line| !line.is_empty())
+                    .collect::<Vec<_>>(),
+            )
+        })
+}
+
+/// itzg's helper colors its output; the console and the classifier want plain text
+pub fn strip_ansi(line: &str) -> String {
+    let mut plain = String::with_capacity(line.len());
+    let mut characters = line.chars().peekable();
+    while let Some(character) = characters.next() {
+        if character == '\u{1b}' && characters.peek() == Some(&'[') {
+            characters.next();
+            for code in characters.by_ref() {
+                if code.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+            continue;
+        }
+        plain.push(character);
+    }
+    plain
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ansi_colors_are_stripped() {
+        assert_eq!(strip_ansi("\u{1b}[1;31m[mc-image-helper] ERROR\u{1b}[0;39m done"), "[mc-image-helper] ERROR done");
+    }
+
+    #[test]
+    fn java_follows_mojangs_requirements() {
+        assert_eq!(java_tag("1.12.2"), "java8");
+        assert_eq!(java_tag("1.16.5"), "java8");
+        assert_eq!(java_tag("1.17.1"), "java17");
+        assert_eq!(java_tag("1.20.1"), "java17");
+        assert_eq!(java_tag("1.20.4"), "java17");
+        assert_eq!(java_tag("1.20.5"), "java21");
+        assert_eq!(java_tag("1.21.1"), "java21");
+        assert_eq!(java_tag("26.1"), "java21");
+    }
+}

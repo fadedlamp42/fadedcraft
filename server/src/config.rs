@@ -1,0 +1,70 @@
+//! runtime configuration, read once from the environment.
+//!
+//! every value has a default that works on a single machine with docker, so
+//! `fadedcraft` with no environment at all is a working install.
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    /// where the http api and the built web app are served
+    pub listen: SocketAddr,
+    /// sqlite database, server data directories and exported packs live here
+    pub data_directory: PathBuf,
+    /// the built web app (web/dist); served at / when it exists
+    pub web_directory: PathBuf,
+    /// first host port handed to a minecraft server; later servers count up
+    pub first_server_port: u16,
+    /// the address players should type, shown in the ui (defaults to this host's name)
+    pub public_host: String,
+    /// memory given to each hosted server's jvm, in docker's notation ("3G")
+    pub default_server_memory: String,
+    /// contact string modrinth asks every client to send in its user agent
+    pub modrinth_contact: String,
+}
+
+impl Config {
+    pub fn from_environment() -> Self {
+        let variable = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
+        let data_directory = variable("FADEDCRAFT_DATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home_directory().join(".local/share/fadedcraft"));
+        Config {
+            listen: variable("FADEDCRAFT_LISTEN")
+                .and_then(|value| value.parse().ok())
+                .unwrap_or_else(|| "0.0.0.0:8425".parse().expect("static address parses")),
+            web_directory: variable("FADEDCRAFT_WEB")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("web/dist")),
+            first_server_port: variable("FADEDCRAFT_FIRST_PORT")
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(25565),
+            public_host: variable("FADEDCRAFT_PUBLIC_HOST").unwrap_or_else(local_hostname),
+            default_server_memory: variable("FADEDCRAFT_SERVER_MEMORY").unwrap_or_else(|| "3G".into()),
+            modrinth_contact: variable("FADEDCRAFT_CONTACT")
+                .unwrap_or_else(|| "github.com/fadedlamp42/fadedcraft".into()),
+            data_directory,
+        }
+    }
+
+    pub fn database_path(&self) -> PathBuf {
+        self.data_directory.join("fadedcraft.sqlite3")
+    }
+
+    pub fn servers_directory(&self) -> PathBuf {
+        self.data_directory.join("servers")
+    }
+}
+
+fn home_directory() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn local_hostname() -> String {
+    std::fs::read_to_string("/etc/hostname")
+        .ok()
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "localhost".into())
+}

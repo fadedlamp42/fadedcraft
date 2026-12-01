@@ -1,0 +1,92 @@
+//! fadedcraft: browse mods, assemble versioned minecraft packs, and host
+//! servers that prove the packs boot.
+//!
+//! one binary serves the json api under /api and the built web app at /.
+
+mod api_packs;
+mod api_servers;
+mod changes;
+mod config;
+mod db;
+mod docker;
+mod error;
+mod hosting;
+mod import;
+mod loaders;
+mod model;
+mod modrinth;
+mod monitor;
+mod mrpack;
+mod ping;
+mod resolve;
+mod state;
+mod verify;
+
+use std::time::Duration;
+
+use axum::routing::get;
+use axum::{Json, Router};
+use serde_json::json;
+use tower_http::cors::CorsLayer;
+use tower_http::services::{ServeDir, ServeFile};
+use tower_http::trace::TraceLayer;
+use tracing_subscriber::EnvFilter;
+
+use crate::config::Config;
+use crate::db::Database;
+use crate::hosting::Hosting;
+use crate::modrinth::Modrinth;
+use crate::state::AppState;
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("fadedcraft=info,tower_http=warn")))
+        .init();
+    let config = Config::from_environment();
+    let database = Database::open(&config.database_path())?;
+    let docker = bollard::Docker::connect_with_local_defaults()?;
+    let docker_version = docker.version().await.map_err(|error| {
+        anyhow::anyhow!("docker is not reachable ({error}); fadedcraft hosts servers in docker, see CLAUDE.md")
+    })?;
+    tracing::info!(docker = docker_version.version.as_deref().unwrap_or("?"), "docker reachable");
+    std::fs::create_dir_all(config.servers_directory())?;
+
+    let hosting = Hosting::new(docker, database.clone(), config.servers_directory());
+    // a verification interrupted by a restart can never finish; drop its throwaway server
+    for server in database.list_servers()?.into_iter().filter(|server| server.ephemeral) {
+        let _ = hosting.remove(&server.id).await;
+        database.delete_server(&server.id)?;
+    }
+    hosting.reattach_all().await;
+
+    let state = AppState {
+        modrinth: Modrinth::new(&config.modrinth_contact),
+        http: reqwest::Client::builder()
+            .user_agent(format!("fadedcraft/{} ({})", env!("CARGO_PKG_VERSION"), config.modrinth_contact))
+            .timeout(Duration::from_secs(30))
+            .build()?,
+        hosting,
+        database,
+        config: config.clone(),
+    };
+
+    let web = ServeDir::new(&config.web_directory).fallback(ServeFile::new(config.web_directory.join("index.html")));
+    let app = Router::new()
+        .route("/api/health", get(|| async { Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") })) }))
+        .merge(api_packs::routes())
+        .merge(api_servers::routes())
+        .fallback_service(web)
+        .layer(CorsLayer::permissive())
+        .layer(TraceLayer::new_for_http())
+        .with_state(state);
+
+    let listener = tokio::net::TcpListener::bind(config.listen).await?;
+    tracing::info!(listen = %config.listen, data = %config.data_directory.display(), "fadedcraft listening");
+    axum::serve(listener, app).with_graceful_shutdown(shutdown_signal()).await?;
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let _ = tokio::signal::ctrl_c().await;
+}
