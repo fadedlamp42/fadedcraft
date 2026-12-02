@@ -39,7 +39,7 @@ function VerificationPanel({ revision, onFix, fixing }: { revision: Revision; on
       {verification.reason && verification.diagnoses.length === 0 && <div className="mt-2 text-sm text-red-300">{verification.reason}</div>}
       {verification.repairs.length > 0 && (
         <div className="mt-3">
-          <Repairs repairs={verification.repairs} />
+          <Repairs repairs={verification.repairs} outcome={verified ? 'repaired' : 'tried'} />
         </div>
       )}
       {!verified && verification.tested_options.length > 0 && (

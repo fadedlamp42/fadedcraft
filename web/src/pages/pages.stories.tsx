@@ -57,6 +57,8 @@ export const BrokenPackWithTestedOptions = meta.story({
     const canvas = within(canvasElement)
     await expect(await canvas.findByTestId('verification')).toHaveTextContent('r4 does not boot')
     await expect(canvas.getByTestId('tested-options')).toHaveTextContent('the pack without Create Crafts & Additions')
+    // a broken verdict lists what autofix tried, never "repaired"
+    await expect(canvas.getByTestId('repairs')).toHaveTextContent('What autofix tried')
     await userEvent.click(canvas.getByTestId('approve-option'))
     await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.path === '/api/packs/p1/revisions/4/fix')).toBe(true))
     const posted = requests.find((request) => request.path === '/api/packs/p1/revisions/4/fix')

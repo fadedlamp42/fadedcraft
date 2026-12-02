@@ -51,12 +51,13 @@ export function DiagnosisCard({ diagnosis, onFix, busyFix }: { diagnosis: Diagno
   )
 }
 
-export function Repairs({ repairs }: { repairs: string[] }) {
+/// what autofix did: "repaired" once the thing works, "tried" while it is still broken
+export function Repairs({ repairs, outcome = 'repaired' }: { repairs: string[]; outcome?: 'repaired' | 'tried' }) {
   if (repairs.length === 0) return null
   return (
-    <Card className="border-grass-500/30 p-4" data-testid="repairs">
-      <div className="mb-1 flex items-center gap-2 font-semibold text-grass-300">
-        <Sparkles className="size-4" /> Autofix repaired this
+    <Card className={clsx('p-4', outcome === 'repaired' ? 'border-grass-500/30' : 'border-ink-600')} data-testid="repairs">
+      <div className={clsx('mb-1 flex items-center gap-2 font-semibold', outcome === 'repaired' ? 'text-grass-300' : 'text-zinc-300')}>
+        <Sparkles className="size-4" /> {outcome === 'repaired' ? 'Autofix repaired this' : 'What autofix tried'}
       </div>
       <ol className="list-decimal pl-5 text-sm text-zinc-300">
         {repairs.map((repair, index) => (
