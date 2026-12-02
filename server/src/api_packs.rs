@@ -183,7 +183,7 @@ async fn delete_pack(State(state): State<AppState>, Path(id): Path<String>) -> A
     Ok(Json(json!({ "deleted": state.database.delete_pack(&id)? > 0 })))
 }
 
-async fn proposal_for(state: &AppState, id: &str, edit: &Edit) -> AppResult<crate::changes::Proposal> {
+pub(crate) async fn proposal_for(state: &AppState, id: &str, edit: &Edit) -> AppResult<crate::changes::Proposal> {
     let latest = state.database.latest_revision(id)?.ok_or_else(|| AppError::NotFound(format!("no pack {id}")))?;
     let restore = match edit.restore_from {
         Some(number) => Some(
@@ -199,7 +199,7 @@ async fn proposal_for(state: &AppState, id: &str, edit: &Edit) -> AppResult<crat
 }
 
 /// a version or loader change must land on a combination that exists
-async fn check_target(state: &AppState, id: &str, edit: &Edit) -> AppResult<()> {
+pub(crate) async fn check_target(state: &AppState, id: &str, edit: &Edit) -> AppResult<()> {
     if edit.game_version.is_none() && edit.loader.is_none() {
         return Ok(());
     }

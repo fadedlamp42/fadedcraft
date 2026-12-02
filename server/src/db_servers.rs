@@ -8,7 +8,7 @@ use crate::db::{json_error, Database};
 use crate::model::{now, Server};
 
 const SERVER_COLUMNS: &str = "id, name, pack_id, revision, game_version, loader, port, memory, created_at, ephemeral,
-     java_tag, autofix, backup_interval_hours, rcon_password";
+     java_tag, autofix, backup_interval_hours, rcon_password, preview_of";
 
 /// one saved change to a server's config file, kept so any edit can be undone
 #[derive(Clone, Debug, Serialize)]
@@ -24,7 +24,7 @@ impl Database {
     pub fn insert_server(&self, server: &Server) -> rusqlite::Result<()> {
         self.with(|c| {
             c.execute(
-                &format!("INSERT INTO servers ({SERVER_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"),
+                &format!("INSERT INTO servers ({SERVER_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"),
                 params![
                     server.id,
                     server.name,
@@ -40,6 +40,7 @@ impl Database {
                     server.autofix,
                     server.backup_interval_hours,
                     server.rcon_password,
+                    server.preview_of,
                 ],
             )
             .map(|_| ())
@@ -168,6 +169,7 @@ fn server_from_row(row: &rusqlite::Row) -> rusqlite::Result<Server> {
         autofix: row.get(11)?,
         backup_interval_hours: row.get(12)?,
         rcon_password: row.get(13)?,
+        preview_of: row.get(14)?,
     })
 }
 

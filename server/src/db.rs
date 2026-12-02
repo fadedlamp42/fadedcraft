@@ -50,6 +50,7 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("servers", "autofix", "INTEGER NOT NULL DEFAULT 1"),
     ("servers", "backup_interval_hours", "INTEGER NOT NULL DEFAULT 6"),
     ("servers", "rcon_password", "TEXT NOT NULL DEFAULT ''"),
+    ("servers", "preview_of", "TEXT"),
     ("packs", "hint_memory", "TEXT"),
     ("packs", "hint_java_tag", "TEXT"),
 ];
@@ -79,7 +80,9 @@ fn migrate(connection: &Connection) -> rusqlite::Result<()> {
             connection.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"))?;
         }
     }
-    connection.execute_batch(ADDED_TABLES)
+    connection.execute_batch(ADDED_TABLES)?;
+    connection.execute_batch(crate::bundles::TABLES)?;
+    connection.execute_batch(crate::fade::TABLES)
 }
 
 #[derive(Clone)]

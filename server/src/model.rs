@@ -245,6 +245,10 @@ pub struct Server {
     /// fadedcraft writes this into server.properties so it can type into the console
     #[serde(skip_serializing, default)]
     pub rcon_password: String,
+    /// set on a preview: the server whose world (and settings) this one copied
+    /// to try a newer pack revision without touching the real thing
+    #[serde(default)]
+    pub preview_of: Option<String>,
 }
 
 fn always() -> bool {
@@ -273,6 +277,7 @@ impl Server {
             autofix: true,
             backup_interval_hours: 6,
             rcon_password: short_id() + &short_id(),
+            preview_of: None,
         }
     }
 

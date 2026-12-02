@@ -37,6 +37,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/servers/{id}/ping", post(ping_server))
         .route("/api/servers/{id}/logs", get(logs))
         .route("/api/servers/{id}/logs/stream", get(log_stream))
+        .route("/api/servers/{id}/upgrade", get(upgrade_plan))
+        .route("/api/servers/{id}/preview", post(start_preview).delete(end_preview))
+        .route("/api/servers/{id}/move", post(move_server))
+        .route("/api/servers/{id}/spawn", post(set_spawn))
 }
 
 /// every way to reach a server, most useful first
@@ -135,6 +139,9 @@ async fn get_server(State(state): State<AppState>, Path(id): Path<String>) -> Ap
 /// the server and its world go; its backups stay, in case the delete was a mistake
 async fn delete_server(State(state): State<AppState>, Path(id): Path<String>) -> AppResult<Json<Value>> {
     find(&state, &id)?;
+    if let Some(preview) = crate::upgrade::preview_for(&state, &id)? {
+        crate::upgrade::end_preview(&state, &preview).await?;
+    }
     state.hosting.set_scheduled(&id, None).await;
     state.hosting.remove(&id).await?;
     state.database.delete_server(&id)?;
@@ -234,4 +241,78 @@ async fn log_stream(
         .filter_map(|line| line.ok())
         .map(|line| Ok(Event::default().data(line)));
     Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))))
+}
+
+#[derive(Deserialize)]
+struct RevisionQuery {
+    revision: Option<i64>,
+}
+
+/// what moving this server to another revision would add, remove and update,
+/// with its world scanned for everything the removed mods own
+async fn upgrade_plan(State(state): State<AppState>, Path(id): Path<String>, Query(query): Query<RevisionQuery>) -> AppResult<Json<Value>> {
+    let server = find(&state, &id)?;
+    Ok(Json(json!(crate::upgrade::plan(&state, &server, query.revision).await?)))
+}
+
+#[derive(Deserialize, Default)]
+struct PreviewBody {
+    revision: Option<i64>,
+}
+
+async fn start_preview(State(state): State<AppState>, Path(id): Path<String>, body: Option<Json<PreviewBody>>) -> AppResult<Json<Value>> {
+    let server = find(&state, &id)?;
+    let body = body.map(|Json(body)| body).unwrap_or_default();
+    let preview = crate::upgrade::start_preview(&state, &server, body.revision).await?;
+    Ok(Json(describe(&state, &preview).await))
+}
+
+/// `id` is the real server; its preview goes, the real world is untouched
+async fn end_preview(State(state): State<AppState>, Path(id): Path<String>) -> AppResult<Json<Value>> {
+    find(&state, &id)?;
+    let preview = crate::upgrade::preview_for(&state, &id)?.ok_or_else(|| AppError::NotFound("no preview running".into()))?;
+    crate::upgrade::end_preview(&state, &preview).await?;
+    Ok(Json(json!({ "ended": preview.id })))
+}
+
+async fn move_server(State(state): State<AppState>, Path(id): Path<String>) -> AppResult<Json<Value>> {
+    let server = find(&state, &id)?;
+    let description = crate::upgrade::move_to_preview(&state, &server).await?;
+    let server = find(&state, &id)?;
+    Ok(Json(json!({ "description": description, "server": describe(&state, &server).await })))
+}
+
+#[derive(Deserialize)]
+struct SpawnBody {
+    player: String,
+}
+
+/// a minecraft name: letters, digits and underscores, at most 16
+fn is_player_name(name: &str) -> bool {
+    (1..=16).contains(&name.len()) && name.chars().all(|character| character.is_ascii_alphanumeric() || character == '_')
+}
+
+/// make the world's spawn the spot a player is standing on. on a server this
+/// never turns achievements off; that only happens with cheats in single player.
+async fn set_spawn(State(state): State<AppState>, Path(id): Path<String>, Json(body): Json<SpawnBody>) -> AppResult<Json<Value>> {
+    let server = find(&state, &id)?;
+    if !is_player_name(&body.player) {
+        return Err(AppError::BadRequest(format!("{} is not a minecraft player name", body.player)));
+    }
+    if !state.hosting.status(&id).await.players.contains(&body.player) {
+        return Err(AppError::BadRequest(format!("{} is not online", body.player)));
+    }
+    let output = lifecycle::command(&state, &server, &format!("execute at {} run setworldspawn ~ ~ ~", body.player)).await?;
+    Ok(Json(json!({ "output": output })))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_real_player_names_reach_the_console() {
+        assert!(super::is_player_name("Ana_42"));
+        assert!(!super::is_player_name("Ana; op everyone"));
+        assert!(!super::is_player_name(""));
+        assert!(!super::is_player_name("a_name_that_is_far_too_long"));
+    }
 }

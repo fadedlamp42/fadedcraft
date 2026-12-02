@@ -8,6 +8,7 @@ mod api_server_config;
 mod api_servers;
 mod autofix;
 mod backups;
+mod bundles;
 mod changes;
 mod config;
 mod db;
@@ -17,6 +18,8 @@ mod diagnose_mods;
 mod diagnose_rules;
 mod docker;
 mod error;
+mod fade;
+mod fade_tools;
 mod files;
 mod hosting;
 mod import;
@@ -30,9 +33,12 @@ mod ping;
 mod properties;
 mod resolve;
 mod state;
+mod summary;
 mod targets;
 mod trials;
+mod upgrade;
 mod verify;
+mod world_scan;
 
 use std::time::Duration;
 
@@ -109,6 +115,9 @@ async fn main() -> anyhow::Result<()> {
         .merge(api_packs::routes())
         .merge(api_servers::routes())
         .merge(api_server_config::routes())
+        .merge(bundles::routes())
+        .merge(summary::routes())
+        .merge(fade::routes())
         .fallback_service(web)
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())

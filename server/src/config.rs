@@ -31,6 +31,12 @@ pub struct Config {
     pub backup_remote: Option<String>,
     /// backups kept per server on this machine (and on the remote)
     pub backups_kept: usize,
+    /// deepseek api key for Fade; None means no ai anywhere, whatever the switch says
+    pub ai_key: Option<String>,
+    /// the deepseek model Fade talks through (the cheapest that calls tools)
+    pub ai_model: String,
+    /// dollars Fade may spend per day before he is "too tired" to answer
+    pub ai_daily_cap_usd: f64,
 }
 
 impl Config {
@@ -57,6 +63,12 @@ impl Config {
             lan_address_file: variable("FADEDCRAFT_LAN_ADDRESS_FILE").map(PathBuf::from),
             backup_remote: variable("FADEDCRAFT_BACKUP_REMOTE"),
             backups_kept: variable("FADEDCRAFT_BACKUPS_KEPT").and_then(|value| value.parse().ok()).unwrap_or(12),
+            // the key itself, or a file holding it (so it never sits in a unit file or a shell history)
+            ai_key: variable("FADEDCRAFT_AI_KEY").or_else(|| {
+                variable("FADEDCRAFT_AI_KEY_FILE").and_then(|path| std::fs::read_to_string(path).ok()).map(|key| key.trim().to_string()).filter(|key| !key.is_empty())
+            }),
+            ai_model: variable("FADEDCRAFT_AI_MODEL").unwrap_or_else(|| "deepseek-flash".into()),
+            ai_daily_cap_usd: variable("FADEDCRAFT_AI_DAILY_CAP_USD").and_then(|value| value.parse().ok()).unwrap_or(1.0),
             data_directory,
         }
     }

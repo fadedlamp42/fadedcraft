@@ -25,8 +25,8 @@ use crate::properties::PropertiesFile;
 use crate::state::AppState;
 
 /// files saved beside the world so a restore brings back the same rules and people
-const SETTINGS_FILES: &[&str] = &["server.properties", "ops.json", "whitelist.json", "banned-players.json", "banned-ips.json"];
-const SETTINGS_DIRECTORIES: &[&str] = &["config", "defaultconfigs"];
+pub const SETTINGS_FILES: &[&str] = &["server.properties", "ops.json", "whitelist.json", "banned-players.json", "banned-ips.json"];
+pub const SETTINGS_DIRECTORIES: &[&str] = &["config", "defaultconfigs"];
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Backup {
@@ -81,7 +81,7 @@ pub fn folder_name(server_name: &str, server_id: &str) -> String {
 }
 
 /// the world folders a server has: the level-name folder and its nether and end (paper splits them)
-fn world_folders(data_directory: &Path) -> Vec<String> {
+pub fn world_folders(data_directory: &Path) -> Vec<String> {
     let properties = PropertiesFile::parse(&std::fs::read_to_string(data_directory.join("server.properties")).unwrap_or_default());
     let level = properties.get("level-name").unwrap_or_else(|| "world".into());
     [level.clone(), format!("{level}_nether"), format!("{level}_the_end")]

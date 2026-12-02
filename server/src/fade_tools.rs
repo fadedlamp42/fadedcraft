@@ -1,0 +1,264 @@
+//! the tools Fade may call, and the fence around them.
+//!
+//! read tools return trimmed json the model can quote. `propose_*` tools never
+//! write anything: they check the change the same way the app's own routes do
+//! (the pack resolver, the server.properties schema) and return a card the
+//! person applies with a button, through those same routes. a bad argument, an
+//! unknown id or a change that does not resolve comes back as an error the
+//! model has to explain, not as something that happened.
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::changes::Edit;
+use crate::modrinth::SearchQuery;
+use crate::properties::{apply_edits, PropertiesFile, MANAGED_KEYS, SCHEMA};
+use crate::state::AppState;
+
+/// the most mods one proposal may add or remove; a bigger change is several proposals a person can read
+pub const MAX_MODS_PER_PROPOSAL: usize = 8;
+
+pub struct Outcome {
+    /// what the model reads back
+    pub for_model: String,
+    /// a proposal for the person to apply, if the tool made one
+    pub card: Option<Value>,
+}
+
+fn said(value: Value) -> Outcome {
+    Outcome { for_model: value.to_string(), card: None }
+}
+
+fn refused(reason: impl Into<String>) -> Outcome {
+    said(json!({ "error": reason.into() }))
+}
+
+fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
+    json!({ "type": "function", "function": { "name": name, "description": description,
+        "parameters": { "type": "object", "properties": properties, "required": required } } })
+}
+
+pub fn definitions() -> Value {
+    let id = |what: &str| json!({ "type": "string", "description": what });
+    let ids = |what: &str| json!({ "type": "array", "items": { "type": "string" }, "description": what });
+    json!([
+        tool("list_packs", "Every pack: id, name, Minecraft version, loader, mod count, whether its newest revision boots.", json!({}), &[]),
+        tool("get_pack", "One pack's mods (titles and modrinth ids) and its newest revision's boot verdict.", json!({ "pack_id": id("pack id from list_packs") }), &["pack_id"]),
+        tool("pack_summary", "What a pack changes, grouped by topic (survival, creatures, world, tech, magic...), and which mods change the rules for players (health, hunger, thirst).", json!({ "pack_id": id("pack id") }), &["pack_id"]),
+        tool("search_mods", "Search Modrinth for mods. With pack_id, only mods that fit that pack's version and loader.", json!({ "query": id("what to look for"), "pack_id": id("optional pack id to filter by") }), &["query"]),
+        tool("propose_pack_change", "Propose adding and/or removing mods in a pack. Nothing changes until the person taps Apply. Use modrinth project ids or slugs from search_mods / get_pack.",
+            json!({ "pack_id": id("pack id"), "add": ids("projects to add"), "remove": ids("project ids to remove"), "reason": id("one short sentence the person will read") }), &["pack_id", "reason"]),
+        tool("list_servers", "Every hosted server: id, name, state (online, crashed...), players online, which pack revision it runs.", json!({}), &[]),
+        tool("explain_server", "Why a server is not running: fadedcraft's diagnoses in plain words, with the fixes it knows.", json!({ "server_id": id("server id") }), &["server_id"]),
+        tool("propose_server_settings", "Propose server.properties changes (difficulty, pvp, gamemode, max-players, view-distance, spawn-protection, motd, hardcore...). Nothing changes until the person taps Apply.",
+            json!({ "server_id": id("server id"), "settings": { "type": "object", "additionalProperties": { "type": "string" }, "description": "property name to new value" }, "reason": id("one short sentence the person will read") }), &["server_id", "settings", "reason"]),
+    ])
+}
+
+#[derive(Deserialize)]
+struct PackArgs {
+    pack_id: String,
+}
+
+#[derive(Deserialize)]
+struct SearchArgs {
+    query: String,
+    pack_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct PackChangeArgs {
+    pack_id: String,
+    #[serde(default)]
+    add: Vec<String>,
+    #[serde(default)]
+    remove: Vec<String>,
+    reason: String,
+}
+
+#[derive(Deserialize)]
+struct ServerArgs {
+    server_id: String,
+}
+
+#[derive(Deserialize)]
+struct ServerSettingsArgs {
+    server_id: String,
+    settings: serde_json::Map<String, Value>,
+    reason: String,
+}
+
+fn parse<T: for<'a> Deserialize<'a>>(arguments: &str) -> Result<T, Outcome> {
+    serde_json::from_str(arguments).map_err(|error| refused(format!("bad arguments: {error}")))
+}
+
+pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
+    let result = match name {
+        "list_packs" => list_packs(state),
+        "get_pack" => match parse::<PackArgs>(arguments) {
+            Ok(args) => get_pack(state, &args.pack_id),
+            Err(outcome) => Err(outcome),
+        },
+        "pack_summary" => match parse::<PackArgs>(arguments) {
+            Ok(args) => pack_summary(state, &args.pack_id).await,
+            Err(outcome) => Err(outcome),
+        },
+        "search_mods" => match parse::<SearchArgs>(arguments) {
+            Ok(args) => search_mods(state, args).await,
+            Err(outcome) => Err(outcome),
+        },
+        "propose_pack_change" => match parse::<PackChangeArgs>(arguments) {
+            Ok(args) => propose_pack_change(state, args).await,
+            Err(outcome) => Err(outcome),
+        },
+        "list_servers" => list_servers(state).await,
+        "explain_server" => match parse::<ServerArgs>(arguments) {
+            Ok(args) => explain_server(state, &args.server_id).await,
+            Err(outcome) => Err(outcome),
+        },
+        "propose_server_settings" => match parse::<ServerSettingsArgs>(arguments) {
+            Ok(args) => propose_server_settings(state, args),
+            Err(outcome) => Err(outcome),
+        },
+        other => Err(refused(format!("there is no tool called {other}"))),
+    };
+    result.unwrap_or_else(|outcome| outcome)
+}
+
+fn list_packs(state: &AppState) -> Result<Outcome, Outcome> {
+    let packs = state.database.list_packs().map_err(|error| refused(error.to_string()))?;
+    Ok(said(json!(packs
+        .iter()
+        .map(|pack| json!({
+            "pack_id": pack.id, "name": pack.name,
+            "minecraft": pack.latest.as_ref().map(|latest| latest.game_version.clone()),
+            "loader": pack.latest.as_ref().map(|latest| latest.loader),
+            "mods": pack.latest.as_ref().map(|latest| latest.mod_count),
+            "boots": pack.latest.as_ref().and_then(|latest| latest.verification.as_ref()).map(|verdict| verdict.status),
+        }))
+        .collect::<Vec<_>>())))
+}
+
+fn get_pack(state: &AppState, pack_id: &str) -> Result<Outcome, Outcome> {
+    let pack = state.database.get_pack(pack_id).ok().flatten().ok_or_else(|| refused(format!("no pack {pack_id}; call list_packs")))?;
+    let revision = state.database.latest_revision(pack_id).ok().flatten().ok_or_else(|| refused("that pack has no revisions"))?;
+    Ok(said(json!({
+        "pack_id": pack.id, "name": pack.name, "revision": revision.number,
+        "minecraft": revision.lockfile.game_version, "loader": revision.lockfile.loader,
+        "boots": revision.verification.as_ref().map(|verdict| verdict.status),
+        "mods": revision.lockfile.mods.iter().map(|chosen| json!({ "id": chosen.project_id, "title": chosen.title, "needed_by": chosen.required_by })).collect::<Vec<_>>(),
+    })))
+}
+
+async fn pack_summary(state: &AppState, pack_id: &str) -> Result<Outcome, Outcome> {
+    let revision = state.database.latest_revision(pack_id).ok().flatten().ok_or_else(|| refused(format!("no pack {pack_id}; call list_packs")))?;
+    let ids: Vec<String> = revision.lockfile.mods.iter().map(|chosen| chosen.project_id.clone()).collect();
+    let projects = if ids.is_empty() { vec![] } else { state.modrinth.projects(&ids).await.map_err(|error| refused(error.to_string()))? };
+    let summary = crate::summary::summarize(&revision.lockfile, &projects);
+    Ok(said(json!({
+        "rule_changers": summary.rule_changers.iter().map(|m| json!({ "title": m.title, "summary": m.summary })).collect::<Vec<_>>(),
+        "topics": summary.topics.iter().map(|topic| json!({ "topic": topic.title, "mods": topic.mods.iter().map(|m| json!({ "title": m.title, "summary": m.summary })).collect::<Vec<_>>() })).collect::<Vec<_>>(),
+    })))
+}
+
+async fn search_mods(state: &AppState, args: SearchArgs) -> Result<Outcome, Outcome> {
+    let mut query = SearchQuery { query: Some(args.query.chars().take(100).collect()), project_type: Some("mod".into()), limit: Some(8), ..Default::default() };
+    if let Some(pack_id) = args.pack_id.filter(|id| !id.is_empty()) {
+        let revision = state.database.latest_revision(&pack_id).ok().flatten().ok_or_else(|| refused(format!("no pack {pack_id}")))?;
+        query.game_version = Some(revision.lockfile.game_version.clone());
+        query.loader = serde_json::to_value(revision.lockfile.loader).ok().and_then(|loader| loader.as_str().map(String::from));
+    }
+    let results = state.modrinth.search(&query).await.map_err(|error| refused(error.to_string()))?;
+    Ok(said(json!(results
+        .hits
+        .iter()
+        .map(|hit| json!({ "id": hit.project_id, "slug": hit.slug, "title": hit.title, "description": hit.description, "downloads": hit.downloads }))
+        .collect::<Vec<_>>())))
+}
+
+async fn propose_pack_change(state: &AppState, args: PackChangeArgs) -> Result<Outcome, Outcome> {
+    if args.add.is_empty() && args.remove.is_empty() {
+        return Err(refused("a proposal needs at least one mod to add or remove"));
+    }
+    if args.add.len() + args.remove.len() > MAX_MODS_PER_PROPOSAL {
+        return Err(refused(format!("at most {MAX_MODS_PER_PROPOSAL} mods per proposal; split it up")));
+    }
+    let revision = state.database.latest_revision(&args.pack_id).ok().flatten().ok_or_else(|| refused(format!("no pack {}; call list_packs", args.pack_id)))?;
+    let in_pack: Vec<&str> = revision.lockfile.mods.iter().map(|chosen| chosen.project_id.as_str()).collect();
+    if let Some(stranger) = args.remove.iter().find(|id| !in_pack.contains(&id.as_str())) {
+        return Err(refused(format!("{stranger} is not in this pack; use the ids from get_pack")));
+    }
+    let edit = Edit { add: args.add.clone(), remove: args.remove.clone(), message: Some(format!("Fade: {}", args.reason.chars().take(120).collect::<String>())), ..Default::default() };
+    let proposal = crate::api_packs::proposal_for(state, &args.pack_id, &edit).await.map_err(|error| refused(error.to_string()))?;
+    let problems: Vec<String> = proposal
+        .resolution
+        .unavailable
+        .iter()
+        .map(|missing| format!("{} cannot be added: {}", missing.title, missing.reason))
+        .chain(proposal.resolution.conflicts.iter().map(|conflict| format!("{} refuses to run with {}", conflict.title, conflict.incompatible_with_title)))
+        .collect();
+    if !problems.is_empty() {
+        return Err(refused(problems.join("; ")));
+    }
+    if proposal.diff.is_empty() {
+        return Err(refused("that changes nothing; the pack already looks like that"));
+    }
+    let card = json!({
+        "kind": "pack_change", "pack_id": args.pack_id, "reason": args.reason,
+        "edit": { "add": edit.add, "remove": edit.remove, "message": edit.message },
+        "added": proposal.diff.added.iter().map(|m| m.title.clone()).collect::<Vec<_>>(),
+        "removed": proposal.diff.removed.iter().map(|m| m.title.clone()).collect::<Vec<_>>(),
+    });
+    Ok(Outcome { for_model: json!({ "proposed": proposal.diff.summary(), "waiting_for": "the person to tap Apply" }).to_string(), card: Some(card) })
+}
+
+async fn list_servers(state: &AppState) -> Result<Outcome, Outcome> {
+    let servers = state.database.list_servers().map_err(|error| refused(error.to_string()))?;
+    let mut listed = Vec::new();
+    for server in servers.iter().filter(|server| !server.ephemeral) {
+        let status = state.hosting.status(&server.id).await;
+        listed.push(json!({
+            "server_id": server.id, "name": server.name, "state": status.phase, "players": status.players,
+            "pack_id": server.pack_id, "revision": server.revision, "minecraft": server.game_version, "preview": server.preview_of.is_some(),
+        }));
+    }
+    Ok(said(json!(listed)))
+}
+
+async fn explain_server(state: &AppState, server_id: &str) -> Result<Outcome, Outcome> {
+    let server = state.database.get_server(server_id).ok().flatten().ok_or_else(|| refused(format!("no server {server_id}; call list_servers")))?;
+    let status = state.hosting.status(&server.id).await;
+    let diagnoses = crate::autofix::diagnose_server(state, &server).await;
+    Ok(said(json!({
+        "state": status.phase, "reason": status.reason, "repairs_autofix_made": status.repairs,
+        "diagnoses": diagnoses.iter().map(|diagnosis| json!({
+            "title": diagnosis.title, "explanation": diagnosis.explanation,
+            "fixes": diagnosis.fixes.iter().map(|fix| fix.label.clone()).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+    })))
+}
+
+fn propose_server_settings(state: &AppState, args: ServerSettingsArgs) -> Result<Outcome, Outcome> {
+    let server = state.database.get_server(&args.server_id).ok().flatten().ok_or_else(|| refused(format!("no server {}; call list_servers", args.server_id)))?;
+    if args.settings.is_empty() || args.settings.len() > 12 {
+        return Err(refused("propose between 1 and 12 settings"));
+    }
+    let mut edits = Vec::new();
+    for (key, value) in &args.settings {
+        if MANAGED_KEYS.contains(&key.as_str()) {
+            return Err(refused(format!("{key} is managed by fadedcraft itself")));
+        }
+        if !SCHEMA.iter().any(|setting| setting.key == key) {
+            return Err(refused(format!("{key} is not a setting fadedcraft knows")));
+        }
+        let value = match value {
+            Value::String(text) => text.clone(),
+            other => other.to_string(),
+        };
+        edits.push((key.clone(), value));
+    }
+    // the same validation the settings page runs, on a scratch copy
+    apply_edits(&mut PropertiesFile::parse(""), &edits).map_err(|error| refused(error.to_string()))?;
+    let card = json!({ "kind": "server_settings", "server_id": server.id, "server_name": server.name, "reason": args.reason, "properties": edits });
+    Ok(Outcome { for_model: json!({ "proposed": edits, "waiting_for": "the person to tap Apply" }).to_string(), card: Some(card) })
+}
