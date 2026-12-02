@@ -68,6 +68,7 @@ The unit assumes the checkout lives at `~/code/fadedcraft`; edit its paths other
 | `FADEDCRAFT_PUBLIC_LABEL` | `Join address` | what the ui calls the public host's address ("Tailscale", "Internet") |
 | `FADEDCRAFT_LAN_ADDRESS_FILE` | unset | a file holding this machine's home-network address; when set, servers show a second join address (see "players on the home network") |
 | `FADEDCRAFT_BACKUP_REMOTE` | unset | rsync destination for world backups, e.g. `rack:backups/fadedcraft`; unset keeps backups on this machine only |
+| `FADEDCRAFT_BACKUPS` | `~/.fadedcraft/backups` | where world backups go, one folder per server named `<server-name>-<id>`; outside the data directory so they are easy to find and carry |
 | `FADEDCRAFT_BACKUPS_KEPT` | `12` | backups kept per server, locally and on the remote |
 | `RUST_LOG` | `fadedcraft=info` | log filter |
 
@@ -83,7 +84,7 @@ It registers the scheduled task "fadedcraft LAN forward" (SYSTEM, at startup and
 
 ## backups
 
-With `FADEDCRAFT_BACKUP_REMOTE` set, every backup is copied with `rsync -a --mkpath` (rsync 3.2.3+ on both ends) and the remote is trimmed to `FADEDCRAFT_BACKUPS_KEPT` per server over `ssh`. The user running fadedcraft needs non-interactive ssh to that host (`ssh -o BatchMode=yes <host> true` must succeed). Backups live in `$FADEDCRAFT_DATA/backups/<server>/<timestamp>_<reason>.tar.gz` and survive deleting the server.
+With `FADEDCRAFT_BACKUP_REMOTE` set, every backup is copied with `rsync -a --mkpath` (rsync 3.2.3+ on both ends) and the remote is trimmed to `FADEDCRAFT_BACKUPS_KEPT` per server over `ssh`. The user running fadedcraft needs non-interactive ssh to that host (`ssh -o BatchMode=yes <host> true` must succeed). Backups live in `~/.fadedcraft/backups/<server-name>-<id>/<timestamp>_<reason>.tar.gz` (`FADEDCRAFT_BACKUPS` moves them) and survive deleting the server.
 
 ## verify an install
 
@@ -99,7 +100,8 @@ The Playwright suite creates packs, boots them, hosts one, and proves a mismatch
 ## develop
 
 - `cd server && cargo run` with `FADEDCRAFT_WEB` unset serves only the api; `cd web && npm run dev` serves the ui on :5180 and proxies `/api` to :8425.
-- `cargo test`, `cargo clippy`, `npx tsc -b` must stay clean.
+- `cargo test`, `cargo clippy`, `npx tsc -b` and `npm run test-storybook` must stay clean.
+- **storybook** (`cd web && npm run storybook`, http://localhost:6006) shows every shared component and whole pages against fixture data, no server needed. `src/storybook/fixtures.ts` holds api answers typed against `api.ts`; `src/storybook/mockApi.ts` answers `fetch` from a story's `parameters.api` and routes it via `parameters.route`. Every story is also a test (`npm run test-storybook`, headless chromium through vitest); its `play` function is the interaction test. New ui goes in as a story first, and a ui bug gets a story whose play function fails on it: `Term.stories.tsx` checks with `document.elementFromPoint` that the glossary tooltip is painted on top of neighbouring cards and stays inside the viewport, which failed on the old in-card tooltip.
 - the layout: `server/src/resolve.rs` (compatibility resolution, tested against fixtures in `resolve_tests.rs`), `changes.rs` (edits to revisions, diffs), `monitor.rs` (log classifier: phases, fatal patterns), `ping.rs` (server list ping), `docker.rs` + `hosting.rs` (containers and their live state), `verify.rs` (boot a revision, record the verdict), `import.rs` (modrinth modpacks), `mrpack.rs` (export).
 - more of the layout: `targets.rs` (which loader runs which versions, from each loader's metadata service), `properties.rs` (server.properties: lossless parse, schema, validation), `files.rs` (the config file editor's allowed places and parse checks), `lifecycle.rs` (console commands over rcon, announced countdowns), `backups.rs`, `diagnose.rs` + `diagnose_rules.rs` + `diagnose_mods.rs` (failure classes: pattern, plain explanation, fixes), `autofix.rs` (applying fixes; the supervisor that repairs and reboots hosted servers), `api_server_config.rs` (settings, files, backups routes).
 - a new fatal log pattern goes in `FATAL_PATTERNS` in `monitor.rs` with a test using the real line. a failure fadedcraft can explain or repair is a rule in `diagnose_rules.rs` (environment: memory, java, ports, downloads) or `diagnose_mods.rs` (a particular mod), with a test in `diagnose_tests.rs` using the line exactly as the loader prints it. fixes that change what the person chose (removing a mod, restoring a world) are never `automatic`.

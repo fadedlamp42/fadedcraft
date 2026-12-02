@@ -31,6 +31,7 @@ mod properties;
 mod resolve;
 mod state;
 mod targets;
+mod trials;
 mod verify;
 
 use std::time::Duration;
@@ -73,6 +74,13 @@ async fn main() -> anyhow::Result<()> {
     for mut server in database.list_servers()?.into_iter().filter(|server| server.rcon_password.is_empty()) {
         server.rcon_password = model::short_id() + &model::short_id();
         database.update_server(&server)?;
+    }
+    // verification folders kept warm for reuse do not outlive a restart
+    for entry in std::fs::read_dir(config.servers_directory())?.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with("verify-") && database.get_server(&name)?.is_none() {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
     }
     hosting.reattach_all().await;
 

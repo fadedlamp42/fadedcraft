@@ -48,8 +48,36 @@ pub struct SyncStatus {
 /// the last copy-to-remote result per server, for the ui
 pub type SyncLog = Arc<Mutex<HashMap<String, SyncStatus>>>;
 
+/// this server's backup folder: `<backups>/<server-name>-<id>`, readable by a
+/// person browsing the folder and still unique. an existing folder is found by
+/// its id suffix, so renaming a server never orphans its backups.
 pub fn directory(state: &AppState, server_id: &str) -> PathBuf {
-    state.config.backups_directory().join(server_id)
+    let root = state.config.backups_directory();
+    let suffix = format!("-{server_id}");
+    let existing = std::fs::read_dir(&root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().to_string())
+        .find(|name| name == server_id || name.ends_with(&suffix));
+    if let Some(name) = existing {
+        return root.join(name);
+    }
+    let name = state.database.get_server(server_id).ok().flatten().map(|server| server.name).unwrap_or_default();
+    root.join(folder_name(&name, server_id))
+}
+
+/// "Cozy Survival r6" + "8f513602e1" -> "cozy-survival-r6-8f513602e1"
+pub fn folder_name(server_name: &str, server_id: &str) -> String {
+    let slug: String = server_name
+        .chars()
+        .map(|character| if character.is_ascii_alphanumeric() { character.to_ascii_lowercase() } else { '-' })
+        .collect::<String>()
+        .split('-')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    if slug.is_empty() { server_id.to_string() } else { format!("{slug}-{server_id}") }
 }
 
 /// the world folders a server has: the level-name folder and its nether and end (paper splits them)
@@ -138,12 +166,13 @@ pub fn sync_in_background(state: AppState, server_id: String) {
     let Some(remote) = state.config.backup_remote.clone() else { return };
     tokio::spawn(async move {
         let source = format!("{}/", directory(&state, &server_id).display());
-        let destination = format!("{remote}/{server_id}/");
+        let folder = directory(&state, &server_id).file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or(server_id.clone());
+        let destination = format!("{remote}/{folder}/");
         let copied = tokio::process::Command::new("rsync").args(["-a", "--partial", "--mkpath", &source, &destination]).output().await;
         let (ok, message) = match copied {
             Ok(output) if output.status.success() => {
                 let (host, path) = remote.split_once(':').unwrap_or(("", &remote));
-                let trim = format!("cd {path}/{server_id} && ls -1t *.tar.gz | tail -n +{} | xargs -r rm --", state.config.backups_kept + 1);
+                let trim = format!("cd {path}/{folder} && ls -1t *.tar.gz | tail -n +{} | xargs -r rm --", state.config.backups_kept + 1);
                 if !host.is_empty() {
                     let _ = tokio::process::Command::new("ssh").args(["-o", "BatchMode=yes", host, &trim]).output().await;
                 }
@@ -251,4 +280,16 @@ pub fn spawn_scheduler(state: AppState) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backup_folders_are_named_for_people_and_unique() {
+        assert_eq!(folder_name("Cozy Survival r6", "8f513602e1"), "cozy-survival-r6-8f513602e1");
+        assert_eq!(folder_name("  ", "8f513602e1"), "8f513602e1");
+        assert_eq!(folder_name("Création!! (test)", "ab"), "cr-ation-test-ab");
+    }
 }

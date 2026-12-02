@@ -206,6 +206,9 @@ pub struct Verification {
     /// what went wrong, in plain words, with the fixes on offer (broken verdicts only)
     #[serde(default)]
     pub diagnoses: Vec<crate::diagnose::Diagnosis>,
+    /// gentler options and removals, each proven by a trial boot, waiting for approval
+    #[serde(default)]
+    pub tested_options: Vec<crate::trials::TestedOption>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

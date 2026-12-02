@@ -54,6 +54,7 @@ fn verdict(status: VerificationStatus, reason: Option<String>, log_excerpt: Vec<
         java_tag: Some(server.image_tag()),
         repairs: vec![],
         diagnoses: vec![],
+        tested_options: vec![],
     }
 }
 
@@ -71,7 +72,7 @@ pub async fn verify(state: AppState, mut pack: Pack, mut revision: Revision, mut
     loop {
         server.memory = larger_memory(&server.memory, pack.hints.memory.as_deref().unwrap_or(""));
         server.java_tag = pack.hints.java_tag.clone().or(server.java_tag.clone());
-        let mut result = boot_and_judge(&state.hosting, &pack, &revision, &server).await;
+        let mut result = boot_once(&state.hosting, &pack, &revision, &server).await;
         if result.status == VerificationStatus::Verified {
             result.repairs = repairs.clone();
             let _ = state.database.set_verification(&pack.id, revision.number, &result);
@@ -104,14 +105,34 @@ pub async fn verify(state: AppState, mut pack: Pack, mut revision: Revision, mut
         }
         if !moved_on {
             result.repairs = repairs.clone();
+            if autofix && !crate::trials::removal_suspects(&result.diagnoses).is_empty() {
+                // what is left would remove a mod you chose: prove the options first, apply none
+                let _ = state.database.set_verification(&pack.id, revision.number, &verdict(VerificationStatus::Running, None, vec![], &server));
+                result.tested_options = crate::trials::run(&state, &pack, &revision, &server, &result.diagnoses).await;
+            }
             let _ = state.database.set_verification(&pack.id, revision.number, &result);
             break;
         }
         tokio::time::sleep(Duration::from_secs(3)).await;
     }
-    let _ = state.hosting.remove(&server.id).await;
+    let _ = state.hosting.remove_container(&server.id).await;
     let _ = state.database.delete_server(&server.id);
+    keep_warm_then_delete(state.clone(), server.id.clone());
     tracing::info!(pack = %pack.id, revision = revision.number, repairs = repairs.len(), "verification finished");
+}
+
+/// how long a finished verification's installed files stay on disk, so a repair
+/// and re-verify of the same pack reuses them instead of downloading again
+pub const KEEP_WARM: Duration = Duration::from_secs(15 * 60);
+
+/// delete the verification folder after KEEP_WARM, unless a new verification of the pack is using it
+fn keep_warm_then_delete(state: AppState, server_id: String) {
+    tokio::spawn(async move {
+        tokio::time::sleep(KEEP_WARM).await;
+        if state.database.get_server(&server_id).ok().flatten().is_none() {
+            let _ = std::fs::remove_dir_all(state.hosting.data_directory(&server_id));
+        }
+    });
 }
 
 /// apply one fix inside a verification; returns what changed and, for pack fixes, the new revision
@@ -164,7 +185,8 @@ async fn apply(state: &AppState, pack: &mut Pack, revision: &Revision, server: &
     }
 }
 
-async fn boot_and_judge(hosting: &Hosting, pack: &Pack, revision: &Revision, server: &Server) -> Verification {
+/// boot a revision once (retrying install-time network failures) and judge it
+pub async fn boot_once(hosting: &Hosting, pack: &Pack, revision: &Revision, server: &Server) -> Verification {
     let mut attempt = 1;
     loop {
         let (result, failed_while_installing) = attempt_boot(hosting, pack, revision, server).await;

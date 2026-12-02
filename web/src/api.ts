@@ -70,13 +70,21 @@ export type FixAction =
   | { kind: 'update_loader' }
   | { kind: 'add_mod'; mod_id: string }
   | { kind: 'update_mod'; project_id: string; title: string }
+  | { kind: 'pin_mod'; project_id: string; title: string; version_id: string; version_number: string }
   | { kind: 'remove_mod'; project_id: string; title: string }
   | { kind: 'make_client_only'; project_id: string; title: string }
   | { kind: 'remove_stray_file'; file: string }
   | { kind: 'set_property'; key: string; value: string }
   | { kind: 'restore_backup' }
 
-export const PACK_FIXES: FixAction['kind'][] = ['update_loader', 'add_mod', 'update_mod', 'remove_mod', 'make_client_only']
+export const PACK_FIXES: FixAction['kind'][] = ['update_loader', 'add_mod', 'update_mod', 'pin_mod', 'remove_mod', 'make_client_only']
+
+export interface TestedOption {
+  label: string
+  action: FixAction
+  boots: boolean
+  note: string
+}
 
 export interface Fix {
   label: string
@@ -105,6 +113,7 @@ export interface Verification {
   java_tag: string | null
   repairs: string[]
   diagnoses: Diagnosis[]
+  tested_options: TestedOption[]
 }
 
 export interface RevisionSummary {

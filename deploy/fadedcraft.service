@@ -4,6 +4,9 @@
 [Unit]
 Description=fadedcraft (minecraft pack builder and server host)
 After=network-online.target docker.service
+# never give up restarting: at boot docker can come up after us, and fadedcraft
+# exits until it is reachable
+StartLimitIntervalSec=0
 
 [Service]
 WorkingDirectory=%h/code/fadedcraft
@@ -12,7 +15,7 @@ WorkingDirectory=%h/code/fadedcraft
 ExecStart=/usr/bin/sg docker -c %h/code/fadedcraft/server/target/release/fadedcraft
 Environment=FADEDCRAFT_WEB=%h/code/fadedcraft/web/dist
 EnvironmentFile=-%h/.config/fadedcraft.env
-Restart=on-failure
+Restart=always
 RestartSec=5
 
 [Install]

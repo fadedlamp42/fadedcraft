@@ -69,8 +69,13 @@ impl Config {
         self.data_directory.join("servers")
     }
 
+    /// world backups live outside the data directory, in a plain place that is
+    /// easy to find and carry to another machine (FADEDCRAFT_BACKUPS overrides)
     pub fn backups_directory(&self) -> PathBuf {
-        self.data_directory.join("backups")
+        std::env::var_os("FADEDCRAFT_BACKUPS")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home_directory().join(".fadedcraft/backups"))
     }
 
     /// the local-network address, when something keeps one current

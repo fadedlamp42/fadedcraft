@@ -1,0 +1,126 @@
+// whole pages against fixture data, so a layout or wiring change shows up here
+// before it reaches a person: home, packs, a broken pack's verdict, a server's
+// tabs, and a mod's in-app page
+
+import { expect, userEvent, waitFor, within } from 'storybook/test'
+import preview from '../../.storybook/preview'
+import ModDrawer from '../components/ModDrawer'
+import { brokenRevision, crashedServer, onlineServer, pack, projectPage, settings, targets, verifiedPack } from '../storybook/fixtures'
+import { requests } from '../storybook/mockApi'
+import Home from './Home'
+import PackDetail from './PackDetail'
+import Packs from './Packs'
+import ServerDetail from './ServerDetail'
+import Servers from './Servers'
+
+const meta = preview.meta({ title: 'Pages' })
+
+const everything = {
+  '/api/packs': [verifiedPack, pack],
+  '/api/servers': [onlineServer, crashedServer],
+  '/api/meta/targets': targets,
+}
+
+export const HomePage = meta.story({
+  parameters: { api: everything },
+  render: () => <Home />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Cozy Survival')).toBeInTheDocument()
+    await expect(canvas.getByTestId('glossary')).toHaveTextContent('Mod loader')
+  },
+})
+
+export const PacksPage = meta.story({
+  parameters: { api: everything },
+  render: () => <Packs />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByTestId('new-pack'))
+    await expect(await canvas.findByTestId('new-pack-form')).toBeInTheDocument()
+    await expect(canvas.getByTestId('create-pack')).toBeDisabled()
+  },
+})
+
+export const BrokenPackWithTestedOptions = meta.story({
+  parameters: {
+    route: { path: '/packs/:id', entry: '/packs/p1' },
+    api: {
+      ...everything,
+      '/api/packs/p1/revisions/4/fix': { revision: 5, message: 'fix: remove Create Crafts & Additions (from r4)' },
+      '/api/packs/p1/revisions/4': brokenRevision,
+      '/api/packs/p1': { pack, revisions: [pack.latest] },
+    },
+  },
+  render: () => <PackDetail />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByTestId('verification')).toHaveTextContent('r4 does not boot')
+    await expect(canvas.getByTestId('tested-options')).toHaveTextContent('the pack without Create Crafts & Additions')
+    await userEvent.click(canvas.getByTestId('approve-option'))
+    await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.path === '/api/packs/p1/revisions/4/fix')).toBe(true))
+    const posted = requests.find((request) => request.path === '/api/packs/p1/revisions/4/fix')
+    await expect(posted?.body).toEqual({ action: { kind: 'remove_mod', project_id: 'id-createaddition', title: 'Create Crafts & Additions' } })
+  },
+})
+
+export const CrashedServer = meta.story({
+  parameters: {
+    route: { path: '/servers/:id', entry: '/servers/s1' },
+    api: { ...everything, '/api/servers/s1/logs': { lines: ['[main/ERROR]: Incompatible mods found!'] }, '/api/servers/s1': crashedServer },
+  },
+  render: () => <ServerDetail />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByTestId('phase')).toHaveTextContent('crashed')
+    await expect(canvas.getByTestId('repairs')).toHaveTextContent('install Balm')
+    await expect(canvas.getByTestId('diagnosis-incompatible_mods')).toBeInTheDocument()
+    await expect(canvas.getAllByTestId('join-address')).toHaveLength(2)
+  },
+})
+
+export const RunningServerSettings = meta.story({
+  parameters: {
+    route: { path: '/servers/:id', entry: '/servers/s2' },
+    api: {
+      ...everything,
+      '/api/servers/s2/logs': { lines: ['[Server thread/INFO]: Done (2.907s)!'] },
+      '/api/servers/s2/settings': settings,
+      '/api/servers/s2': onlineServer,
+    },
+  },
+  render: () => <ServerDetail />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByTestId('scheduled')).toHaveTextContent('Restarting in')
+    await userEvent.click(canvas.getByTestId('server-tab-settings'))
+    const viewDistance = await canvas.findByTestId('property-view-distance')
+    await userEvent.clear(viewDistance)
+    await userEvent.type(viewDistance, '99')
+    await expect(canvas.getByTestId('save-settings')).toBeDisabled()
+    await expect(canvas.getByText(/View distance must be between 3 and 32/)).toBeInTheDocument()
+    await userEvent.clear(viewDistance)
+    await userEvent.type(viewDistance, '8')
+    await expect(canvas.getByTestId('save-settings')).toBeEnabled()
+    // a seed only matters for a new world, and this world exists
+    await expect(canvas.getByTestId('property-level-seed')).toBeDisabled()
+  },
+})
+
+export const ServersPage = meta.story({ parameters: { api: everything }, render: () => <Servers /> })
+
+export const ModPageInTheApp = meta.story({
+  parameters: {
+    route: { path: '*', entry: '/discover?mod=waystones' },
+    api: { ...everything, '/api/mods/waystones/page': projectPage, '/api/mods/LOpKHB2A/fit': { fits: true, already: false, brings: ['Balm'] } },
+  },
+  render: () => <ModDrawer />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByTestId('drawer-title')).toHaveTextContent('Waystones')
+    const body = canvas.getByTestId('mod-body')
+    // a link to another modrinth mod stays in the app
+    await expect(within(body).getByText('Balm').getAttribute('href')).toBe('?mod=balm')
+    await expect(body).toHaveTextContent('centered html survives sanitizing')
+  },
+})

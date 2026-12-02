@@ -27,6 +27,8 @@ pub enum FixAction {
     UpdateLoader,
     AddMod { mod_id: String },
     UpdateMod { project_id: String, title: String },
+    /// move a mod to one particular build (offered after a trial boot proved it works)
+    PinMod { project_id: String, title: String, version_id: String, version_number: String },
     RemoveMod { project_id: String, title: String },
     /// keep the mod for players but stop installing it on the server
     MakeClientOnly { project_id: String, title: String },
@@ -43,6 +45,7 @@ impl FixAction {
             FixAction::UpdateLoader
                 | FixAction::AddMod { .. }
                 | FixAction::UpdateMod { .. }
+                | FixAction::PinMod { .. }
                 | FixAction::RemoveMod { .. }
                 | FixAction::MakeClientOnly { .. }
         )

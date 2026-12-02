@@ -343,6 +343,15 @@ impl Hosting {
         Ok(())
     }
 
+    /// drop the container (and its memory) but keep the installed files, so the
+    /// next boot of the same pack skips the downloads
+    pub async fn remove_container(&self, server_id: &str) -> AppResult<()> {
+        self.runtime(server_id).await.lock().await.stopping = true;
+        docker::remove(&self.docker, server_id).await.map_err(AppError::Internal)?;
+        self.runtimes.write().await.remove(server_id);
+        Ok(())
+    }
+
     /// after a fadedcraft restart: re-attach to every container that still exists
     pub async fn reattach_all(&self) {
         for server in self.database.list_servers().unwrap_or_default() {

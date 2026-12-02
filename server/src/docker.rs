@@ -20,6 +20,8 @@ use futures_util::{Stream, StreamExt};
 use crate::model::{Loader, Server};
 
 pub const IMAGE: &str = "itzg/minecraft-server";
+/// heap every server starts with; MAX_MEMORY (the server's memory setting) is only a ceiling
+pub const INITIAL_MEMORY: &str = "512M";
 
 /// the java a minecraft version needs, as itzg image tags: 1.16 and older
 /// run on 8, 1.17 to 1.20.4 on 17, 1.20.5 and newer (and year-numbered
@@ -51,7 +53,9 @@ pub fn environment(server: &Server, has_pack: bool) -> Vec<String> {
     let mut variables = vec![
         "EULA=TRUE".to_string(),
         format!("VERSION={}", server.game_version),
-        format!("MEMORY={}", server.memory),
+        // the jvm starts small and grows to the cap only as the pack needs it
+        format!("INIT_MEMORY={INITIAL_MEMORY}"),
+        format!("MAX_MEMORY={}", server.memory),
         "SKIP_SERVER_PROPERTIES=true".to_string(),
         "ENABLE_RCON=true".to_string(),
         format!("RCON_PORT={}", crate::properties::RCON_PORT),
@@ -65,6 +69,11 @@ pub fn environment(server: &Server, has_pack: bool) -> Vec<String> {
         variables.push("MODRINTH_DEFAULT_VERSION_TYPE=release".into());
     } else {
         variables.push(format!("TYPE={}", server.loader.server_type()));
+    }
+    // java 12+ hands unused heap back to the machine after a minute idle
+    // (java 8 and 11 do not know the flag and would refuse to start)
+    if crate::diagnose::java_number(&server.image_tag()) >= 17 {
+        variables.push("JVM_XX_OPTS=-XX:G1PeriodicGCInterval=60000".into());
     }
     if server.loader == Loader::Paper {
         variables.push("PAPER_CHANNEL=default".into());

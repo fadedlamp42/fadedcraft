@@ -261,7 +261,11 @@ async fn start_verification(
         state.next_free_port()?,
         state.config.default_server_memory.clone(),
     );
-    server.id = format!("verify-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    // one verification server per pack, so its installed files can be reused (verify.rs keeps them warm)
+    server.id = format!("verify-{id}");
+    if state.database.get_server(&server.id)?.is_some() {
+        return Err(AppError::BadRequest("this pack is already being verified; wait for that verdict".into()));
+    }
     server.pack_id = Some(id.clone());
     server.revision = Some(number);
     server.ephemeral = true;

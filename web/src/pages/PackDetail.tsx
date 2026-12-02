@@ -8,6 +8,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, PACK_FIXES, type Fix, type Revision } from '../api'
 import { DiagnosisCard, Repairs } from '../components/server/Diagnoses'
 import Term from '../components/Term'
+import TestedOptions from '../components/TestedOptions'
 import History from '../components/History'
 import { useOpenMod } from '../components/ModDrawer'
 import ProposalView from '../components/ProposalView'
@@ -39,6 +40,11 @@ function VerificationPanel({ revision, onFix, fixing }: { revision: Revision; on
       {verification.repairs.length > 0 && (
         <div className="mt-3">
           <Repairs repairs={verification.repairs} />
+        </div>
+      )}
+      {!verified && verification.tested_options.length > 0 && (
+        <div className="mt-3">
+          <TestedOptions options={verification.tested_options} onApprove={(option) => onFix({ label: option.label, action: option.action, automatic: false })} approving={null} />
         </div>
       )}
       {!verified && verification.diagnoses.length > 0 && (

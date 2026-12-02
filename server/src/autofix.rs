@@ -121,6 +121,10 @@ pub async fn fix_pack(state: &AppState, pack_id: &str, base: &Revision, action: 
         FixAction::UpdateMod { project_id, title } => {
             proposed(state, base, Edit { unpin: vec![project_id.clone()], ..Default::default() }, &label(format!("update {title}"))).await?
         }
+        FixAction::PinMod { project_id, title, version_id, version_number } => {
+            let edit = Edit { pin: [(project_id.clone(), version_id.clone())].into(), ..Default::default() };
+            proposed(state, base, edit, &label(format!("set {title} to {version_number}"))).await?
+        }
         FixAction::RemoveMod { project_id, title } => {
             if let Some(needer) = lockfile.mods.iter().find(|entry| &entry.project_id == project_id).and_then(|entry| entry.required_by.clone()) {
                 let needer = lockfile.mods.iter().find(|entry| entry.project_id == needer).map(|entry| entry.title.clone()).unwrap_or(needer);
