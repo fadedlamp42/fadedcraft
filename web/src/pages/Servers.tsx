@@ -101,6 +101,7 @@ export function ServerCard({ entry }: { entry: DescribedServer }) {
         <div className="flex flex-wrap items-center gap-2">
           <LoaderBadge loader={server.loader} version={server.game_version} />
           {server.revision && <Badge>r{server.revision}</Badge>}
+          {server.preview_of && <Badge tone="violet">preview</Badge>}
           {server.ephemeral && <Badge tone="amber">verification</Badge>}
         </div>
         <button

@@ -70,6 +70,9 @@ The unit assumes the checkout lives at `~/code/fadedcraft`; edit its paths other
 | `FADEDCRAFT_BACKUP_REMOTE` | unset | rsync destination for world backups, e.g. `rack:backups/fadedcraft`; unset keeps backups on this machine only |
 | `FADEDCRAFT_BACKUPS` | `~/.fadedcraft/backups` | where world backups go, one folder per server named `<server-name>-<id>`; outside the data directory so they are easy to find and carry |
 | `FADEDCRAFT_BACKUPS_KEPT` | `12` | backups kept per server, locally and on the remote |
+| `FADEDCRAFT_AI_KEY` / `FADEDCRAFT_AI_KEY_FILE` | unset | DeepSeek key for Fade (or a file holding it, preferred: it never lands in a unit file); unset means no AI anywhere |
+| `FADEDCRAFT_AI_MODEL` | `deepseek-flash` | the model Fade talks through; the cheapest that calls tools, thinking off |
+| `FADEDCRAFT_AI_DAILY_CAP_USD` | `1.0` | dollars Fade may spend per UTC day; past it he says he is tired and sends nothing |
 | `RUST_LOG` | `fadedcraft=info` | log filter |
 
 ## players on the home network (Windows + WSL2)
@@ -101,11 +104,24 @@ The Playwright suite creates packs, boots them, hosts one, and proves a mismatch
 
 - `cd server && cargo run` with `FADEDCRAFT_WEB` unset serves only the api; `cd web && npm run dev` serves the ui on :5180 and proxies `/api` to :8425.
 - `cargo test`, `cargo clippy`, `npx tsc -b` and `npm run test-storybook` must stay clean.
+- **phone first**: every page is designed at phone size first. `components/Shell.tsx` is the frame (bottom tab bar under 768px, sidebar above). `src/storybook/phone.ts` holds the viewports and `expectPhoneFriendly()`, which fails a story when anything runs past the right edge or a tappable element is under 44px; `pages/phone.stories.tsx` renders every page in the frame at phone size. New UI gets a phone story.
 - **storybook** (`cd web && npm run storybook`, http://localhost:6006) shows every shared component and whole pages against fixture data, no server needed. `src/storybook/fixtures.ts` holds api answers typed against `api.ts`; `src/storybook/mockApi.ts` answers `fetch` from a story's `parameters.api` and routes it via `parameters.route`. Every story is also a test (`npm run test-storybook`, headless chromium through vitest); its `play` function is the interaction test. New ui goes in as a story first, and a ui bug gets a story whose play function fails on it: `Term.stories.tsx` checks with `document.elementFromPoint` that the glossary tooltip is painted on top of neighbouring cards and stays inside the viewport, which failed on the old in-card tooltip.
 - the layout: `server/src/resolve.rs` (compatibility resolution, tested against fixtures in `resolve_tests.rs`), `changes.rs` (edits to revisions, diffs), `monitor.rs` (log classifier: phases, fatal patterns), `ping.rs` (server list ping), `docker.rs` + `hosting.rs` (containers and their live state), `verify.rs` (boot a revision, record the verdict), `import.rs` (modrinth modpacks), `mrpack.rs` (export).
 - more of the layout: `targets.rs` (which loader runs which versions, from each loader's metadata service), `properties.rs` (server.properties: lossless parse, schema, validation), `files.rs` (the config file editor's allowed places and parse checks), `lifecycle.rs` (console commands over rcon, announced countdowns), `backups.rs`, `diagnose.rs` + `diagnose_rules.rs` + `diagnose_mods.rs` (failure classes: pattern, plain explanation, fixes), `autofix.rs` (applying fixes; the supervisor that repairs and reboots hosted servers), `api_server_config.rs` (settings, files, backups routes).
 - a new fatal log pattern goes in `FATAL_PATTERNS` in `monitor.rs` with a test using the real line. a failure fadedcraft can explain or repair is a rule in `diagnose_rules.rs` (environment: memory, java, ports, downloads) or `diagnose_mods.rs` (a particular mod), with a test in `diagnose_tests.rs` using the line exactly as the loader prints it. fixes that change what the person chose (removing a mod, restoring a world) are never `automatic`.
 - fadedcraft owns `server.properties` (itzg gets `SKIP_SERVER_PROPERTIES=true`); `hosting::launch` writes the managed keys (port, rcon) before every start, and every start recreates the container, so a changed memory, java or port always applies.
+
+## moving a world to another pack revision
+
+A server stays on the revision it was started from; editing the pack never touches it. The server page's "Pack version" panel moves it, in three steps (`upgrade.rs`): the plan (`GET /api/servers/{id}/upgrade?revision=N`: the diff, plus `world_scan.rs` reading every region and player file for the namespaces of mods that would leave, with mod ids read from the installed jars); the preview (`POST /api/servers/{id}/preview`: a second server, `preview_of` set, with a copy of the worlds, config and settings but not mods, on its own port, autofix on, left running so people can join and look around); and the move (`POST /api/servers/{id}/move`: refused until the preview reached Done and the real server is stopped; backs up, moves to whatever revision the preview ended on, carries over memory/java the preview needed, removes the preview, starts). Deleting a server ends its preview.
+
+## Fade (the AI assistant)
+
+`fade.rs` (chat loop, settings switch, spending, the `fade_messages` log) and `fade_tools.rs` (tool definitions and their fence). Read tools return trimmed json; `propose_*` tools validate through the same resolver and properties schema as the routes and return a card; the web applies a card through `api.commit` / `api.saveSettings`. Nothing Fade calls writes. Every turn is logged with tokens and cost: `GET /api/fade/log` (or `SELECT * FROM fade_messages` in `fadedcraft.db`) is how to judge whether he needs a bigger model. The switch (`PUT /api/fade {"enabled": false}`, Settings page) turns off every AI feature. The sprite is text: `web/src/components/fade/sprite.ts`, drawn by `components/PixelSprite.tsx` (self-contained, reusable elsewhere); every pose has a story under Fade.
+
+## bundles and summaries
+
+`bundles.rs`: reusable sets of modrinth projects (never files). Using one is an ordinary commit of its mods; `pack_bundles` remembers it afterwards, with the mods the pack leaves out, so the pack page can offer what a bundle gained since. `summary.rs` groups a revision's mods by topic from modrinth categories, and calls out mods whose summary mentions health, hunger, thirst or temperature as rule changers.
 
 ## troubleshooting
 

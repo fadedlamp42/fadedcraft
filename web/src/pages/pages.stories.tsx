@@ -19,6 +19,7 @@ const everything = {
   '/api/packs': [verifiedPack, pack],
   '/api/servers': [onlineServer, crashedServer],
   '/api/meta/targets': targets,
+  '/api/packs/p2': { pack: { ...verifiedPack, latest_revision: 6 }, revisions: [] },
 }
 
 export const HomePage = meta.story({

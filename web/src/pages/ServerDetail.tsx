@@ -13,6 +13,8 @@ import ServerBackups from '../components/server/ServerBackups'
 import ServerConsole from '../components/server/ServerConsole'
 import ServerFiles from '../components/server/ServerFiles'
 import ServerSettings from '../components/server/ServerSettings'
+import SpawnControl from '../components/server/Spawn'
+import UpgradePanel from '../components/server/Upgrade'
 import Term from '../components/Term'
 import { Badge, Button, Card, LoaderBadge, PhaseBadge, useToast } from '../ui'
 
@@ -54,7 +56,7 @@ export default function ServerDetail() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-3xl font-bold tracking-tight text-zinc-50">{server.name}</h1>
+            <h1 className="text-2xl font-bold tracking-tight break-words text-zinc-50 md:text-3xl">{server.name}</h1>
             <PhaseBadge phase={status.phase} testId="phase" />
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -76,6 +78,16 @@ export default function ServerDetail() {
           </Button>
         </div>
       </header>
+
+      {server.preview_of && (
+        <Card className="border-violet-500/30 bg-violet-500/5 p-4 text-sm text-zinc-300" data-testid="preview-banner">
+          This is a preview: a copy of{' '}
+          <Link className="text-violet-300" to={`/servers/${server.preview_of}`}>
+            the real server's
+          </Link>{' '}
+          world on r{server.revision}. Play it freely; the real world is untouched. Move or end it from the real server's page.
+        </Card>
+      )}
 
       <ScheduledBanner described={described.data} />
 
@@ -123,6 +135,7 @@ export default function ServerDetail() {
                 {status.ping ? `${status.ping.players_online} / ${status.ping.players_max}` : '–'}
               </div>
               {status.players.length > 0 && <div className="text-xs text-zinc-400">{status.players.join(', ')}</div>}
+              {status.phase === 'ready' && <SpawnControl serverId={id} players={status.players} />}
             </Card>
             <Card className="p-4">
               <div className="text-xs text-zinc-500">Server list ping</div>
@@ -151,6 +164,7 @@ export default function ServerDetail() {
             {status.boot_seconds !== null && <Badge tone="green">Done in {status.boot_seconds.toFixed(2)}s</Badge>}
           </Card>
 
+          <UpgradePanel described={described.data} />
           <Repairs repairs={status.repairs} />
           {status.phase === 'crashed' && diagnoses.length === 0 && (
             <Card className="border-red-500/30 p-4" data-testid="crash">

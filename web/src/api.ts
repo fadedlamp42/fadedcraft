@@ -198,6 +198,8 @@ export interface Server {
   java_tag: string | null
   autofix: boolean
   backup_interval_hours: number
+  /** set on a preview: the real server whose world this copies */
+  preview_of: string | null
 }
 
 export interface ServerStatus {
@@ -330,7 +332,7 @@ export interface Fit {
   changes_others?: { project_id: string; title: string; from: string; to: string }[]
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
     headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
@@ -340,7 +342,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T
 }
 
-const post = <T>(path: string, body: unknown = {}) => request<T>(path, { method: 'POST', body: JSON.stringify(body) })
+export const post = <T>(path: string, body: unknown = {}) => request<T>(path, { method: 'POST', body: JSON.stringify(body) })
 
 export const api = {
   gameVersions: () => request<{ version: string; major: boolean }[]>('/api/meta/game-versions'),

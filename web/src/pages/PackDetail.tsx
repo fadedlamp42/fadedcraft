@@ -9,6 +9,8 @@ import { api, PACK_FIXES, type Fix, type Revision } from '../api'
 import { DiagnosisCard, Repairs } from '../components/server/Diagnoses'
 import Term from '../components/Term'
 import TestedOptions from '../components/TestedOptions'
+import PackBundles from '../components/PackBundles'
+import PackSummaryView from '../components/PackSummary'
 import History from '../components/History'
 import { useOpenMod } from '../components/ModDrawer'
 import ProposalView from '../components/ProposalView'
@@ -95,7 +97,7 @@ export default function PackDetail() {
   const toast = useToast()
   const queryClient = useQueryClient()
   const openMod = useOpenMod()
-  const [tab, setTab] = useState<'mods' | 'history' | 'retarget'>('mods')
+  const [tab, setTab] = useState<'mods' | 'summary' | 'bundles' | 'history' | 'retarget'>('mods')
   const [viewing, setViewing] = useState<number | null>(null)
   const pack = useQuery({ queryKey: ['pack', id], queryFn: () => api.pack(id), refetchInterval: 4000 })
   const latest = pack.data?.pack.latest_revision ?? 0
@@ -259,14 +261,14 @@ export default function PackDetail() {
         />
       )}
 
-      <div className="flex gap-1 border-b border-ink-700">
-        {(['mods', 'history', 'retarget'] as const).map((name) => (
+      <div className="scrollbar-thin flex gap-1 overflow-x-auto border-b border-ink-700">
+        {(['mods', 'summary', 'bundles', 'history', 'retarget'] as const).map((name) => (
           <button
             key={name}
             data-testid={`tab-${name}`}
             onClick={() => setTab(name)}
             className={clsx(
-              '-mb-px border-b-2 px-4 py-2 text-sm font-medium capitalize',
+              '-mb-px shrink-0 border-b-2 px-4 py-2 text-sm font-medium capitalize',
               tab === name ? 'border-grass-400 text-zinc-50' : 'border-transparent text-zinc-400 hover:text-zinc-200',
             )}
           >
@@ -307,6 +309,8 @@ export default function PackDetail() {
           ))}
         </Card>
       )}
+      {tab === 'summary' && <PackSummaryView packId={id} revision={number} openMod={openMod} />}
+      {tab === 'bundles' && <PackBundles packId={id} lockfile={lockfile} editable={isLatest} onChanged={refresh} />}
       {tab === 'history' && <History packId={id} revisions={pack.data.revisions} latest={latest} onView={setViewing} onChanged={refresh} />}
       {tab === 'retarget' &&
         (isLatest ? (

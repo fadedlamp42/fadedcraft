@@ -99,3 +99,46 @@ body {
 .mod-body hr {
   @apply my-4 border-ink-700;
 }
+
+/* phone first: everything tappable is at least a thumb tall (44px, the apple and
+   google minimum); checked by every phone story via src/storybook/phone.ts */
+@media (max-width: 767.98px) {
+  button,
+  select,
+  textarea,
+  [role='tab'],
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='hidden']) {
+    min-height: 44px;
+  }
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 22px;
+    height: 22px;
+  }
+  label:has(> input[type='checkbox']),
+  label:has(> input[type='radio']) {
+    min-height: 44px;
+  }
+}
+
+/* Fade: a slow ghostly bob, and particles that rise and fade */
+@keyframes fade-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+@keyframes fade-rise {
+  0% { transform: translate(0, 0); opacity: 0; }
+  15% { opacity: 0.9; }
+  100% { transform: translate(var(--drift, 6px), -46px); opacity: 0; }
+}
+@keyframes fade-dance {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-8deg) translateY(-3px); }
+  75% { transform: rotate(8deg) translateY(-3px); }
+}
+.fade-bob { animation: fade-bob 3.2s ease-in-out infinite; }
+.fade-particle { animation: fade-rise 3s ease-out forwards; }
+.fade-dance { animation: fade-dance 0.6s ease-in-out 3; }
+@media (prefers-reduced-motion: reduce) {
+  .fade-bob, .fade-particle, .fade-dance { animation: none; }
+}
