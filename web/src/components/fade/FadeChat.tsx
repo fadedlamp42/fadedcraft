@@ -97,7 +97,7 @@ export default function FadeChat({ onClose }: { onClose: () => void }) {
       setMood(turn.mood)
       if (turn.conversation_id !== conversationId) {
         localStorage.setItem(CONVERSATION_KEY, turn.conversation_id)
-        // set without reloading: the messages are already on screen
+        // the new id reloads the conversation from the log, which also shows any step he narrated between tool calls
         setConversationId(turn.conversation_id)
       }
       setMessages((all) => [...all, { role: 'assistant', content: turn.reply }, ...turn.cards.map((card) => ({ role: 'card' as const, card }))])

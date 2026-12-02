@@ -58,6 +58,7 @@ export const WhatTheMoveWouldDelete = meta.story({
     const canvas = within(canvasElement)
     await expect(await canvas.findByTestId('leaving-tough')).toHaveTextContent('blocks in 41 chunks (e.g. the overworld -488, 24); items carried by Ana')
     await expect(canvas.getByTestId('leaving-jei')).toHaveTextContent('nothing of it in the world')
+    await expect(canvas.getByTestId('upgrade-target')).toHaveValue('7')
     await userEvent.click(canvas.getByTestId('start-preview'))
     await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.path === '/api/servers/s1/preview')).toBe(true))
     await expect(requests.find((request) => request.path === '/api/servers/s1/preview')?.body).toEqual({ revision: 7 })
@@ -88,6 +89,17 @@ export const RunningServerMustStopFirst = meta.story({
     await canvas.findByTestId('preview-phase')
     await expect(canvas.getByTestId('move-server')).toBeDisabled()
     await expect(canvas.getByTestId('preview')).toHaveTextContent('Stop Cozy Survival r6 first')
+  },
+})
+
+export const AlreadyOnTheNewest = meta.story({
+  parameters: { api: { '/api/packs/p2': { ...packAnswer, pack: { ...packAnswer.pack, latest_revision: 6 } } } },
+  render: () => <UpgradePanel described={stopped} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    // the picker must say what is true: staying put, not an older revision it will not move to
+    await waitFor(() => expect(canvas.getByTestId('upgrade-target')).toHaveDisplayValue('stay on r6'))
+    await expect(canvas.queryByTestId('start-preview')).toBeNull()
   },
 })
 

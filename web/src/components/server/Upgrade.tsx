@@ -183,9 +183,10 @@ export default function UpgradePanel({ described }: { described: DescribedServer
         {latest > (server.revision ?? 0) ? <Badge tone="amber">r{latest} is newer</Badge> : <span className="text-xs text-zinc-500">the newest</span>}
         {others.length > 0 && (
           <select data-testid="upgrade-target" className={selectClass + ' ml-auto h-8 text-xs'} value={target} onChange={(event) => setChosen(Number(event.target.value))}>
+            <option value={server.revision ?? 0}>stay on r{server.revision}</option>
             {others.map((revision) => (
               <option key={revision.number} value={revision.number}>
-                r{revision.number}: {revision.message.slice(0, 50)}
+                preview r{revision.number}: {revision.message.slice(0, 40)}
               </option>
             ))}
           </select>
