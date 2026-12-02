@@ -90,6 +90,10 @@ pub async fn plan(state: &AppState, server: &Server, target: Option<i64>) -> App
         })
         .collect();
     let all_ids: Vec<String> = leaving.iter().flat_map(|gone| gone.mod_ids.clone()).collect();
+    // a running server holds chunks in memory; write them out so the scan sees the world as it is
+    if !all_ids.is_empty() && state.hosting.status(&server.id).await.phase == Phase::Ready {
+        let _ = crate::lifecycle::command(state, server, "save-all flush").await;
+    }
     let directory = data_directory.clone();
     let scan = tokio::task::spawn_blocking(move || world_scan::scan(&directory, &all_ids)).await.map_err(|error| AppError::Internal(error.into()))?;
     for gone in &mut leaving {

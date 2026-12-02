@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
 import { Check, Send, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import Markdown from 'react-markdown'
 import { useLocation } from 'react-router-dom'
 import { api } from '../../api'
 import { fadeApi, type FadeCard, type FadeMessage, type FadeTurn } from '../../fadeApi'
@@ -141,11 +142,18 @@ export default function FadeChat({ onClose }: { onClose: () => void }) {
             <div
               key={index}
               className={clsx(
-                'max-w-[85%] rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap',
-                message.role === 'user' ? 'self-end bg-grass-500/15 text-zinc-100' : 'self-start bg-ink-800 text-zinc-200',
+                'max-w-[85%] rounded-2xl px-3 py-2 text-sm',
+                message.role === 'user' ? 'self-end bg-grass-500/15 whitespace-pre-wrap text-zinc-100' : 'self-start bg-ink-800 text-zinc-200',
               )}
             >
-              {message.content}
+              {message.role === 'assistant' ? (
+                // his replies use light markdown (bold mod names, short lists); raw html is never rendered
+                <Markdown components={{ p: ({ children }) => <p className="mb-1.5 last:mb-0">{children}</p>, ul: ({ children }) => <ul className="ml-4 list-disc">{children}</ul> }}>
+                  {message.content}
+                </Markdown>
+              ) : (
+                message.content
+              )}
             </div>
           ),
         )}

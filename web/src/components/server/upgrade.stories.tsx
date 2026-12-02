@@ -17,7 +17,16 @@ const stopped: DescribedServer = { ...crashedServer, status: { ...crashedServer.
 const previewServer: DescribedServer = {
   ...crashedServer,
   server: { ...crashedServer.server, id: 'pv', name: 'Cozy Survival r6 (preview of r7)', revision: 7, port: 25566, preview_of: 's1' },
-  status: { ...crashedServer.status, phase: 'ready', boot_seconds: 41.2, reason: null, players: ['fadedlamp'], repairs: [] },
+  status: {
+    ...crashedServer.status,
+    phase: 'ready',
+    boot_seconds: 41.2,
+    reason: null,
+    players: ['fadedlamp'],
+    repairs: [],
+    // the real line minecraft 1.21.1 printed when the move test's preview met a waystone (2026-12-02)
+    error_lines: ['[09:30:33] [Server thread/ERROR]: Recoverable errors when loading section [0, 7, 0]: (Unknown registry key in ResourceKey[minecraft:root / minecraft:block]: waystones:waystone -> using default)'],
+  },
   addresses: [{ label: 'Tailscale', address: '100.64.0.15:25566' }],
 }
 
@@ -62,6 +71,7 @@ export const PreviewBootedMoveUnlocks = meta.story({
     const canvas = within(canvasElement)
     await expect(await canvas.findByTestId('preview-phase')).toHaveTextContent('online')
     await expect(canvas.getByTestId('preview')).toHaveTextContent('fadedlamp looking around')
+    await expect(canvas.getByTestId('lost-on-load')).toHaveTextContent('could not load waystones:waystone')
     window.confirm = () => true
     const move = canvas.getByTestId('move-server')
     await expect(move).toBeEnabled()

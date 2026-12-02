@@ -355,3 +355,15 @@ mod tests {
         assert_eq!(dimension_of(world, Path::new("/s/world/dimensions/aether/the_aether/region")), "aether:the_aether");
     }
 }
+
+#[cfg(test)]
+mod real_world {
+    /// scan a real server directory: FADEDCRAFT_SCAN_DIR=<dir> FADEDCRAFT_SCAN_IDS=a,b cargo test real_world -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn scan_a_real_server_directory() {
+        let directory = std::env::var("FADEDCRAFT_SCAN_DIR").expect("FADEDCRAFT_SCAN_DIR");
+        let ids: Vec<String> = std::env::var("FADEDCRAFT_SCAN_IDS").expect("FADEDCRAFT_SCAN_IDS").split(',').map(String::from).collect();
+        println!("{:#?}", super::scan(std::path::Path::new(&directory), &ids));
+    }
+}

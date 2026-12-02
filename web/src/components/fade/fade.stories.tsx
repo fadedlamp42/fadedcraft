@@ -19,7 +19,7 @@ const switchedOff: FadeStatus = { ...awake, enabled: false, switch: false }
 
 const proposing: FadeTurn = {
   conversation_id: 'c1',
-  reply: 'Ooh, more creatures! Alex\'s Mobs fits your pack. Tap Apply if you like it.',
+  reply: 'Ooh, more creatures! **Alex\'s Mobs** fits your pack. Tap Apply if you like it.',
   mood: 'ok',
   cards: [{ kind: 'pack_change', pack_id: 'p2', reason: 'Adds lots of friendly and spooky animals', edit: { add: ['alexs-mobs'], remove: [], message: 'Fade: more creatures' }, added: ["Alex's Mobs", 'Citadel'], removed: [] }],
   spent_today_usd: 0.004,
@@ -84,7 +84,9 @@ export const HeProposesYouApply = meta.story({
     const canvas = within(canvasElement)
     await userEvent.type(canvas.getByTestId('fade-input'), 'more creatures please')
     await userEvent.click(canvas.getByTestId('fade-send'))
-    await expect(await canvas.findByText(/Alex's Mobs fits your pack/)).toBeInTheDocument()
+    await expect(await canvas.findByText(/fits your pack/)).toBeInTheDocument()
+    // markdown renders: the bold is a <strong>, never literal asterisks
+    await expect(canvas.getByText("Alex's Mobs", { selector: 'strong' })).toBeInTheDocument()
     const card = canvas.getByTestId('fade-card-pack_change')
     await expect(card).toHaveTextContent("+ Alex's Mobs, Citadel")
     // nothing was committed yet: proposing never writes

@@ -10,6 +10,12 @@ import { api, type DescribedServer } from '../../api'
 import { Badge, Button, Card, PhaseBadge, selectClass, useToast } from '../../ui'
 import { upgradeApi, type Leaving, type UpgradePlan } from '../../upgradeApi'
 
+/** ids the preview's world could not load ("Unknown registry key ... waystones:waystone"): what the move would really lose */
+export function lostOnLoad(errorLines: string[]): string[] {
+  const found = errorLines.flatMap((line) => [...line.matchAll(/Unknown registry key in .*?\]: ([a-z0-9_.-]+:[a-z0-9_./-]+)/g)].map((match) => match[1]))
+  return [...new Set(found)]
+}
+
 /** one line per place a leaving mod shows up, in plain words */
 export function footprintSentence(leaving: Leaving): string {
   if (!leaving.footprints.length) return 'nothing of it in the world'
@@ -121,6 +127,11 @@ function PreviewCard({ previewId, server, booted }: { previewId: string; server:
       {described && described.status.players.length > 0 && (
         <div className="flex items-center gap-1.5 text-xs text-zinc-300">
           <Users className="size-3.5" /> {described.status.players.join(', ')} looking around
+        </div>
+      )}
+      {described && lostOnLoad(described.status.error_lines).length > 0 && (
+        <div className="text-xs text-red-200/90" data-testid="lost-on-load">
+          The preview could not load {lostOnLoad(described.status.error_lines).join(', ')}: in the real world those would turn to air.
         </div>
       )}
       {described && described.status.repairs.length > 0 && <div className="text-xs text-amber-300">Autofix on the preview: {described.status.repairs.join('; ')}</div>}

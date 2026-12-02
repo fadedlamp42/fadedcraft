@@ -51,6 +51,8 @@ pub async fn command(state: &AppState, server: &Server, command: &str) -> AppRes
         "--password".into(),
         server.rcon_password.clone(),
     ];
+    // "--" ends rcon-cli's own flags, so a coordinate like -300 reaches minecraft instead of being read as a flag
+    arguments.push("--".into());
     arguments.extend(command.split_whitespace().map(String::from));
     let answer = docker::exec(&state.hosting.docker, &server.id, arguments).await.map_err(AppError::Internal)?;
     state.hosting.note(&server.id, format!("[console] > {command}")).await;
