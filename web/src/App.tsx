@@ -1,9 +1,11 @@
 import { clsx } from 'clsx'
-import { Boxes, Compass, Server as ServerIcon } from 'lucide-react'
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
+import { Boxes, Compass, Home as HomeIcon, Server as ServerIcon } from 'lucide-react'
+import { NavLink, Route, Routes } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
+import ModDrawer from './components/ModDrawer'
 import Discover from './pages/Discover'
+import Home from './pages/Home'
 import PackDetail from './pages/PackDetail'
 import Packs from './pages/Packs'
 import ServerDetail from './pages/ServerDetail'
@@ -29,10 +31,11 @@ function Logo() {
   )
 }
 
-function NavItem({ to, icon, label, count }: { to: string; icon: React.ReactNode; label: string; count?: number }) {
+function NavItem({ to, icon, label, count, end }: { to: string; icon: React.ReactNode; label: string; count?: number; end?: boolean }) {
   return (
     <NavLink
       to={to}
+      end={end}
       className={({ isActive }) =>
         clsx(
           'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors',
@@ -56,6 +59,7 @@ export default function App() {
       <aside className="flex w-60 shrink-0 flex-col gap-6 border-r border-ink-800 bg-ink-950/60 px-3 py-5">
         <Logo />
         <nav className="flex flex-col gap-1">
+          <NavItem to="/" end icon={<HomeIcon className="size-4" />} label="Home" />
           <NavItem to="/discover" icon={<Compass className="size-4" />} label="Discover" />
           <NavItem to="/packs" icon={<Boxes className="size-4" />} label="Packs" count={packs.data?.length} />
           <NavItem to="/servers" icon={<ServerIcon className="size-4" />} label="Servers" count={servers.data?.filter((entry) => !entry.server.ephemeral).length} />
@@ -71,7 +75,7 @@ export default function App() {
       <main className="scrollbar-thin flex-1 overflow-y-auto">
         <div className="mx-auto max-w-6xl px-8 py-8">
           <Routes>
-            <Route path="/" element={<Navigate to="/discover" replace />} />
+            <Route path="/" element={<Home />} />
             <Route path="/discover" element={<Discover />} />
             <Route path="/packs" element={<Packs />} />
             <Route path="/packs/:id" element={<PackDetail />} />
@@ -80,6 +84,7 @@ export default function App() {
           </Routes>
         </div>
       </main>
+      <ModDrawer />
     </div>
   )
 }

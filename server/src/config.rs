@@ -22,6 +22,15 @@ pub struct Config {
     pub default_server_memory: String,
     /// contact string modrinth asks every client to send in its user agent
     pub modrinth_contact: String,
+    /// what to call the public host in the ui ("Tailscale", "Internet")
+    pub public_label: String,
+    /// a file holding this machine's address on the local network, kept
+    /// current by whatever forwards the game ports (see deploy/windows-lan.ps1)
+    pub lan_address_file: Option<PathBuf>,
+    /// rsync destination for world backups ("rack:backups/fadedcraft"); None keeps them local only
+    pub backup_remote: Option<String>,
+    /// backups kept per server on this machine (and on the remote)
+    pub backups_kept: usize,
 }
 
 impl Config {
@@ -44,6 +53,10 @@ impl Config {
             default_server_memory: variable("FADEDCRAFT_SERVER_MEMORY").unwrap_or_else(|| "3G".into()),
             modrinth_contact: variable("FADEDCRAFT_CONTACT")
                 .unwrap_or_else(|| "github.com/fadedlamp42/fadedcraft".into()),
+            public_label: variable("FADEDCRAFT_PUBLIC_LABEL").unwrap_or_else(|| "Join address".into()),
+            lan_address_file: variable("FADEDCRAFT_LAN_ADDRESS_FILE").map(PathBuf::from),
+            backup_remote: variable("FADEDCRAFT_BACKUP_REMOTE"),
+            backups_kept: variable("FADEDCRAFT_BACKUPS_KEPT").and_then(|value| value.parse().ok()).unwrap_or(12),
             data_directory,
         }
     }
@@ -54,6 +67,16 @@ impl Config {
 
     pub fn servers_directory(&self) -> PathBuf {
         self.data_directory.join("servers")
+    }
+
+    pub fn backups_directory(&self) -> PathBuf {
+        self.data_directory.join("backups")
+    }
+
+    /// the local-network address, when something keeps one current
+    pub fn lan_address(&self) -> Option<String> {
+        let text = std::fs::read_to_string(self.lan_address_file.as_ref()?).ok()?;
+        Some(text.trim().to_string()).filter(|address| !address.is_empty())
     }
 }
 

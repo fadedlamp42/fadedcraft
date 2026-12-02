@@ -1,8 +1,10 @@
 //! the modrinth v2 api: search, projects, versions, tags.
 //!
-//! responses are cached in memory for a few minutes, because browsing and
+//! responses are cached in memory and in sqlite, because browsing and
 //! resolving ask for the same projects over and over, and modrinth asks
-//! clients to stay under 300 requests a minute.
+//! clients to stay under 300 requests a minute. the sqlite copy outlives a
+//! restart, and when modrinth is down a stale copy is served rather than
+//! an error, so a mod page that loaded once keeps loading.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -12,15 +14,26 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::Mutex;
 
+use crate::db::Database;
 use crate::error::{AppError, AppResult};
 
 const API: &str = "https://api.modrinth.com/v2";
-const CACHE_LIFETIME: Duration = Duration::from_secs(600);
+/// how long a response counts as fresh: searches move, project pages and tags rarely do
+fn lifetime(path_and_query: &str) -> Duration {
+    if path_and_query.starts_with("/search") {
+        return Duration::from_secs(600);
+    }
+    if path_and_query.starts_with("/tag/") {
+        return Duration::from_secs(24 * 3600);
+    }
+    Duration::from_secs(3 * 3600)
+}
 
 #[derive(Clone)]
 pub struct Modrinth {
     http: reqwest::Client,
-    cache: Arc<Mutex<HashMap<String, (Instant, Value)>>>,
+    memory: Arc<Mutex<HashMap<String, (Instant, Value)>>>,
+    store: Option<Database>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -121,21 +134,50 @@ pub struct SearchQuery {
 }
 
 impl Modrinth {
-    pub fn new(contact: &str) -> Self {
+    pub fn new(contact: &str, store: Option<Database>) -> Self {
         let http = reqwest::Client::builder()
             .user_agent(format!("fadedcraft/{} ({contact})", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(30))
             .build()
             .expect("http client builds");
-        Modrinth { http, cache: Arc::new(Mutex::new(HashMap::new())) }
+        Modrinth { http, memory: Arc::new(Mutex::new(HashMap::new())), store }
     }
 
-    async fn get_json(&self, path_and_query: &str) -> AppResult<Value> {
-        if let Some((stored_at, value)) = self.cache.lock().await.get(path_and_query) {
-            if stored_at.elapsed() < CACHE_LIFETIME {
+    pub async fn get_json(&self, path_and_query: &str) -> AppResult<Value> {
+        let fresh_for = lifetime(path_and_query);
+        if let Some((stored_at, value)) = self.memory.lock().await.get(path_and_query) {
+            if stored_at.elapsed() < fresh_for {
                 return Ok(value.clone());
             }
         }
+        let stored = self
+            .store
+            .as_ref()
+            .and_then(|store| store.cache_get(path_and_query).ok().flatten())
+            .and_then(|(body, age)| serde_json::from_str::<Value>(&body).ok().map(|value| (value, age)));
+        if let Some((value, age)) = &stored {
+            if (*age as u64) < fresh_for.as_secs() {
+                self.memory.lock().await.insert(path_and_query.to_string(), (Instant::now(), value.clone()));
+                return Ok(value.clone());
+            }
+        }
+        match self.fetch(path_and_query).await {
+            Ok(value) => {
+                if let Some(store) = &self.store {
+                    let _ = store.cache_put(path_and_query, &value.to_string());
+                }
+                self.memory.lock().await.insert(path_and_query.to_string(), (Instant::now(), value.clone()));
+                Ok(value)
+            }
+            Err(AppError::Upstream(reason)) if stored.is_some() => {
+                tracing::warn!(%reason, path = path_and_query, "modrinth unavailable; serving the stored copy");
+                Ok(stored.expect("checked").0)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn fetch(&self, path_and_query: &str) -> AppResult<Value> {
         let response = self.http.get(format!("{API}{path_and_query}")).send().await?;
         if response.status() == reqwest::StatusCode::NOT_FOUND {
             return Err(AppError::NotFound(format!("modrinth has nothing at {path_and_query}")));
@@ -143,9 +185,7 @@ impl Modrinth {
         if !response.status().is_success() {
             return Err(AppError::Upstream(format!("modrinth answered {} for {path_and_query}", response.status())));
         }
-        let value: Value = response.json().await?;
-        self.cache.lock().await.insert(path_and_query.to_string(), (Instant::now(), value.clone()));
-        Ok(value)
+        Ok(response.json().await?)
     }
 
     async fn get<T: serde::de::DeserializeOwned>(&self, path_and_query: &str) -> AppResult<T> {
@@ -177,6 +217,16 @@ impl Modrinth {
 
     pub async fn project(&self, id_or_slug: &str) -> AppResult<Project> {
         self.get(&format!("/project/{}", encode(id_or_slug))).await
+    }
+
+    /// everything modrinth's own project page shows: body, gallery, links, license
+    pub async fn project_page(&self, id_or_slug: &str) -> AppResult<Value> {
+        self.get_json(&format!("/project/{}", encode(id_or_slug))).await
+    }
+
+    /// the people behind a project, for the "by" line
+    pub async fn members(&self, id_or_slug: &str) -> AppResult<Value> {
+        self.get_json(&format!("/project/{}/members", encode(id_or_slug))).await
     }
 
     /// versions of a project that run on this game version and loader, newest first

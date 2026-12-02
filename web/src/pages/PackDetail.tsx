@@ -5,14 +5,17 @@ import { clsx } from 'clsx'
 import { ArrowUpCircle, Download, GitFork, PlayCircle, Server as ServerIcon, ShieldCheck, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, type Revision } from '../api'
+import { api, PACK_FIXES, type Fix, type Revision } from '../api'
+import { DiagnosisCard, Repairs } from '../components/server/Diagnoses'
+import Term from '../components/Term'
 import History from '../components/History'
+import { useOpenMod } from '../components/ModDrawer'
 import ProposalView from '../components/ProposalView'
 import Retarget from '../components/Retarget'
 import VersionPicker from '../components/VersionPicker'
 import { Badge, Button, Card, LoaderBadge, ModIcon, SideBadges, VerificationBadge, useToast } from '../ui'
 
-function VerificationPanel({ revision }: { revision: Revision }) {
+function VerificationPanel({ revision, onFix, fixing }: { revision: Revision; onFix: (fix: Fix) => void; fixing: Fix | null }) {
   const verification = revision.verification
   if (!verification || verification.status === 'running') return null
   const verified = verification.status === 'verified'
@@ -32,7 +35,19 @@ function VerificationPanel({ revision }: { revision: Revision }) {
         )}
         <span className="ml-auto text-xs text-zinc-500">checked {new Date(verification.checked_at).toLocaleString()}</span>
       </div>
-      {verification.reason && <div className="mt-2 text-sm text-red-300">{verification.reason}</div>}
+      {verification.reason && verification.diagnoses.length === 0 && <div className="mt-2 text-sm text-red-300">{verification.reason}</div>}
+      {verification.repairs.length > 0 && (
+        <div className="mt-3">
+          <Repairs repairs={verification.repairs} />
+        </div>
+      )}
+      {!verified && verification.diagnoses.length > 0 && (
+        <div className="mt-3 flex flex-col gap-2">
+          {verification.diagnoses.map((diagnosis) => (
+            <DiagnosisCard key={diagnosis.id} diagnosis={diagnosis} onFix={onFix} busyFix={fixing} />
+          ))}
+        </div>
+      )}
       {verified && (
         <div className="mt-3 grid gap-3 md:grid-cols-2">
           <div>
@@ -73,6 +88,7 @@ export default function PackDetail() {
   const navigate = useNavigate()
   const toast = useToast()
   const queryClient = useQueryClient()
+  const openMod = useOpenMod()
   const [tab, setTab] = useState<'mods' | 'history' | 'retarget'>('mods')
   const [viewing, setViewing] = useState<number | null>(null)
   const pack = useQuery({ queryKey: ['pack', id], queryFn: () => api.pack(id), refetchInterval: 4000 })
@@ -95,12 +111,29 @@ export default function PackDetail() {
       toast(result.committed ? 'green' : 'red', result.committed ? `${result.proposal.message} → r${result.revision}` : 'Nothing removed')
     },
   })
+  const [autofix, setAutofix] = useState(true)
   const verify = useMutation({
-    mutationFn: () => api.verify(id, number),
+    mutationFn: () => api.verifyWith(id, number, autofix),
     onSuccess: () => {
       refresh()
-      toast('neutral', `Booting r${number} on a throwaway server…`)
+      toast('neutral', `Booting r${number} on a throwaway server${autofix ? ', repairing what it can' : ''}…`)
     },
+  })
+  // pack fixes become the next revision; server fixes (memory, java) are what a re-verify with autofix applies
+  const fixRevision = useMutation({
+    mutationFn: async (fix: Fix) => {
+      if (!PACK_FIXES.includes(fix.action.kind)) {
+        await api.verifyWith(id, number, true)
+        return { message: 'verifying again with autofix on, which applies it' }
+      }
+      return api.fixRevision(id, number, fix.action)
+    },
+    onSuccess: (result) => {
+      refresh()
+      setViewing(null)
+      toast('green', result.message)
+    },
+    onError: (error) => toast('red', String(error)),
   })
   const host = useMutation({
     mutationFn: () => api.createServer({ name: `${pack.data?.pack.name} r${number}`, pack_id: id, revision: number }),
@@ -173,9 +206,15 @@ export default function PackDetail() {
           {pack.data.pack.description && <p className="mt-2 max-w-2xl text-sm text-zinc-400">{pack.data.pack.description}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button data-testid="verify" variant="primary" busy={verify.isPending || verifying} onClick={() => verify.mutate()}>
-            <PlayCircle className="size-4" /> {verifying ? 'Verifying' : 'Verify boot'}
-          </Button>
+          <div className="flex items-center gap-2 rounded-lg border border-ink-600 bg-ink-800 pr-3">
+            <Button data-testid="verify" variant="primary" busy={verify.isPending || verifying} onClick={() => verify.mutate()}>
+              <PlayCircle className="size-4" /> {verifying ? 'Verifying' : 'Verify boot'}
+            </Button>
+            <label className="flex items-center gap-1.5 text-xs text-zinc-300" title="repair what fadedcraft recognizes and verify the repaired revision">
+              <input type="checkbox" data-testid="verify-autofix" checked={autofix} onChange={(event) => setAutofix(event.target.checked)} />
+              <Term id="autofix" />
+            </label>
+          </div>
           <Button data-testid="host" busy={host.isPending} onClick={() => host.mutate()}>
             <ServerIcon className="size-4" /> Host server
           </Button>
@@ -203,7 +242,7 @@ export default function PackDetail() {
           Viewing r{number}, an older revision. It is still exportable, verifiable and hostable exactly as it was. Restore it from History to make it the latest again.
         </Card>
       )}
-      <VerificationPanel revision={revision.data} />
+      <VerificationPanel revision={revision.data} onFix={(fix) => fixRevision.mutate(fix)} fixing={fixRevision.isPending ? fixRevision.variables : null} />
       {update.data && (
         <ProposalView
           title="Available updates"
@@ -242,9 +281,9 @@ export default function PackDetail() {
               <ModIcon url={mod.icon_url} title={mod.title} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <a href={`https://modrinth.com/mod/${mod.slug}`} target="_blank" rel="noreferrer" className="font-medium text-zinc-100 hover:text-grass-300">
+                  <button data-testid={`open-${mod.slug}`} onClick={() => openMod(mod.slug)} className="text-left font-medium text-zinc-100 hover:text-grass-300">
                     {mod.title}
-                  </a>
+                  </button>
                   {mod.required_by && <Badge tone="violet">needed by {titleOf(mod.required_by)}</Badge>}
                 </div>
                 <div className="mt-0.5 truncate font-mono text-xs text-zinc-500">

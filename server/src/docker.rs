@@ -43,17 +43,20 @@ pub fn container_name(server_id: &str) -> String {
     format!("fadedcraft-{server_id}")
 }
 
-/// environment for itzg; `has_pack` switches to installing /data/pack.mrpack
-pub fn environment(server: &Server, has_pack: bool, motd: &str) -> Vec<String> {
+/// environment for itzg; `has_pack` switches to installing /data/pack.mrpack.
+/// fadedcraft writes server.properties itself (properties.rs), so itzg is
+/// told to leave it alone; RCON_PASSWORD matches the file so `rcon-cli`
+/// inside the container can type into the console.
+pub fn environment(server: &Server, has_pack: bool) -> Vec<String> {
     let mut variables = vec![
         "EULA=TRUE".to_string(),
         format!("VERSION={}", server.game_version),
         format!("MEMORY={}", server.memory),
-        format!("MOTD={motd}"),
+        "SKIP_SERVER_PROPERTIES=true".to_string(),
         "ENABLE_RCON=true".to_string(),
+        format!("RCON_PORT={}", crate::properties::RCON_PORT),
+        format!("RCON_PASSWORD={}", server.rcon_password),
         "STOP_SERVER_ANNOUNCE_DELAY=0".to_string(),
-        // itzg otherwise re-downloads everything on every start
-        "SKIP_SERVER_PROPERTIES=false".to_string(),
     ];
     if has_pack {
         variables.push("TYPE=MODRINTH".into());
@@ -69,7 +72,12 @@ pub fn environment(server: &Server, has_pack: bool, motd: &str) -> Vec<String> {
     variables
 }
 
+/// pull the image unless this machine already has it (a pull still asks the
+/// registry, which fails offline and costs seconds on every boot)
 pub async fn pull_image(docker: &Docker, tag: &str, mut on_progress: impl FnMut(String)) -> anyhow::Result<()> {
+    if docker.inspect_image(&format!("{IMAGE}:{tag}")).await.is_ok() {
+        return Ok(());
+    }
     let mut stream = docker.create_image(
         Some(CreateImageOptions { from_image: IMAGE, tag, ..Default::default() }),
         None,
@@ -90,7 +98,7 @@ pub async fn create(docker: &Docker, server: &Server, data_directory: &Path, env
     labels.insert("fadedcraft".to_string(), "server".to_string());
     labels.insert("fadedcraft.server".to_string(), server.id.clone());
     let config = Config {
-        image: Some(format!("{IMAGE}:{}", java_tag(&server.game_version))),
+        image: Some(format!("{IMAGE}:{}", server.image_tag())),
         env: Some(environment),
         labels: Some(labels),
         exposed_ports: Some(HashMap::from([(port_key.clone(), HashMap::new())])),
@@ -128,6 +136,26 @@ pub async fn remove(docker: &Docker, server_id: &str) -> anyhow::Result<()> {
         Err(bollard::errors::Error::DockerResponseServerError { status_code: 404, .. }) => Ok(()),
         Err(error) => Err(error.into()),
     }
+}
+
+/// run a command inside the container and return what it printed
+pub async fn exec(docker: &Docker, server_id: &str, command: Vec<String>) -> anyhow::Result<String> {
+    use bollard::exec::{CreateExecOptions, StartExecResults};
+    let created = docker
+        .create_exec(
+            &container_name(server_id),
+            CreateExecOptions { cmd: Some(command), attach_stdout: Some(true), attach_stderr: Some(true), ..Default::default() },
+        )
+        .await?;
+    let mut printed = String::new();
+    if let StartExecResults::Attached { mut output, .. } = docker.start_exec(&created.id, None).await? {
+        while let Some(chunk) = output.next().await {
+            if let Ok(LogOutput::StdOut { message } | LogOutput::StdErr { message } | LogOutput::Console { message }) = chunk {
+                printed.push_str(&String::from_utf8_lossy(&message));
+            }
+        }
+    }
+    Ok(strip_ansi(printed.trim_end()))
 }
 
 /// (running, exit code) of the container, or None when it does not exist

@@ -56,6 +56,18 @@ impl Loader {
     }
 }
 
+/// the loader's name as people write it
+pub fn loader_label(loader: Loader) -> &'static str {
+    match loader {
+        Loader::Vanilla => "Vanilla",
+        Loader::Fabric => "Fabric",
+        Loader::Quilt => "Quilt",
+        Loader::Forge => "Forge",
+        Loader::Neoforge => "NeoForge",
+        Loader::Paper => "Paper",
+    }
+}
+
 /// whether one side (client or server) needs a mod, in modrinth's vocabulary
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -123,6 +135,17 @@ pub struct Pack {
     pub created_at: String,
     pub latest_revision: i64,
     pub latest: Option<RevisionSummary>,
+    /// what this pack has been proven to need at runtime (autofix learns these);
+    /// not part of a revision because they do not change which files are installed
+    #[serde(default)]
+    pub hints: RuntimeHints,
+}
+
+/// how much memory and which java a pack's servers get, when the defaults were not enough
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct RuntimeHints {
+    pub memory: Option<String>,
+    pub java_tag: Option<String>,
 }
 
 /// a pack's revision without its full lockfile, for lists
@@ -172,6 +195,17 @@ pub struct Verification {
     pub loaded_mods: Vec<String>,
     pub ping: Option<crate::ping::PingResult>,
     pub checked_at: String,
+    /// what the boot ran with, so a verdict can be reproduced
+    #[serde(default)]
+    pub memory: Option<String>,
+    #[serde(default)]
+    pub java_tag: Option<String>,
+    /// every repair autofix made on the way to this verdict, oldest first
+    #[serde(default)]
+    pub repairs: Vec<String>,
+    /// what went wrong, in plain words, with the fixes on offer (broken verdicts only)
+    #[serde(default)]
+    pub diagnoses: Vec<crate::diagnose::Diagnosis>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -196,6 +230,58 @@ pub struct Server {
     pub created_at: String,
     /// throwaway servers boot a revision to verify it and remove themselves
     pub ephemeral: bool,
+    /// itzg image tag ("java17") when the game version's default java is wrong for this server
+    #[serde(default)]
+    pub java_tag: Option<String>,
+    /// let fadedcraft repair a crash it recognizes and boot again
+    #[serde(default = "always")]
+    pub autofix: bool,
+    /// hours between automatic world backups; 0 turns them off
+    #[serde(default = "six_hours")]
+    pub backup_interval_hours: u32,
+    /// fadedcraft writes this into server.properties so it can type into the console
+    #[serde(skip_serializing, default)]
+    pub rcon_password: String,
+}
+
+fn always() -> bool {
+    true
+}
+
+fn six_hours() -> u32 {
+    6
+}
+
+impl Server {
+    /// a server row with fadedcraft's defaults for everything the caller does not decide
+    pub fn hosted(name: String, game_version: String, loader: Loader, port: u16, memory: String) -> Self {
+        Server {
+            id: short_id(),
+            name,
+            pack_id: None,
+            revision: None,
+            game_version,
+            loader,
+            port,
+            memory,
+            created_at: now(),
+            ephemeral: false,
+            java_tag: None,
+            autofix: true,
+            backup_interval_hours: 6,
+            rcon_password: short_id() + &short_id(),
+        }
+    }
+
+    /// the itzg image tag this server runs on
+    pub fn image_tag(&self) -> String {
+        self.java_tag.clone().unwrap_or_else(|| crate::docker::java_tag(&self.game_version).to_string())
+    }
+}
+
+/// ten hex characters, the id shape every row uses
+pub fn short_id() -> String {
+    uuid::Uuid::new_v4().simple().to_string()[..10].to_string()
 }
 
 pub fn now() -> String {

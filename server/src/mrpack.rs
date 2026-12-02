@@ -78,6 +78,7 @@ mod tests {
             created_at: String::new(),
             latest_revision: 2,
             latest: None,
+            hints: Default::default(),
         };
         let lockfile = Lockfile {
             game_version: "1.21.1".into(),

@@ -4,9 +4,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Boxes, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, MOD_LOADERS, loaderLabel, type Loader } from '../api'
-import { Button, Card, Empty, LoaderBadge, VerificationBadge, inputClass, selectClass, useToast } from '../ui'
-import { useTargetPack } from './Discover'
+import { api, MOD_LOADERS, type Loader } from '../api'
+import TargetPicker from '../components/TargetPicker'
+import Term from '../components/Term'
+import { Button, Card, Empty, LoaderBadge, VerificationBadge, inputClass, useToast } from '../ui'
+import { useTargetPack } from '../target'
 
 function NewPack({ onDone }: { onDone: () => void }) {
   const navigate = useNavigate()
@@ -17,7 +19,6 @@ function NewPack({ onDone }: { onDone: () => void }) {
   const [description, setDescription] = useState('')
   const [gameVersion, setGameVersion] = useState('1.21.1')
   const [loader, setLoader] = useState<Loader>('fabric')
-  const versions = useQuery({ queryKey: ['game-versions'], queryFn: api.gameVersions, staleTime: Infinity })
   const create = useMutation({
     mutationFn: () => api.createPack({ name, description, game_version: gameVersion, loader }),
     onSuccess: (result) => {
@@ -32,24 +33,27 @@ function NewPack({ onDone }: { onDone: () => void }) {
     onError: (error) => toast('red', String(error)),
   })
   return (
-    <Card className="flex flex-col gap-4 p-5">
-      <div className="text-lg font-semibold text-zinc-50">New pack</div>
+    <Card className="flex flex-col gap-4 p-5" data-testid="new-pack-form">
+      <div>
+        <div className="text-lg font-semibold text-zinc-50">New pack</div>
+        <p className="mt-1 text-sm text-zinc-400">
+          A <Term id="pack">pack</Term> is one Minecraft version, one mod loader, and the mods you pick. Choose the loader first: the versions list only offers releases it supports.
+        </p>
+      </div>
       <div className="grid grid-cols-2 gap-3">
         <input data-testid="pack-name" className={inputClass} placeholder="Name, e.g. Cozy Survival" value={name} onChange={(event) => setName(event.target.value)} />
         <input className={inputClass} placeholder="Description (optional)" value={description} onChange={(event) => setDescription(event.target.value)} />
-        <select data-testid="pack-version" className={selectClass} value={gameVersion} onChange={(event) => setGameVersion(event.target.value)}>
-          {versions.data?.slice(0, 60).map((version) => (
-            <option key={version.version}>{version.version}</option>
-          ))}
-        </select>
-        <select data-testid="pack-loader" className={selectClass} value={loader} onChange={(event) => setLoader(event.target.value as Loader)}>
-          {MOD_LOADERS.map((name) => (
-            <option key={name} value={name}>
-              {loaderLabel(name)}
-            </option>
-          ))}
-        </select>
       </div>
+      <TargetPicker
+        loaders={MOD_LOADERS}
+        loader={loader}
+        gameVersion={gameVersion}
+        testIds={{ version: 'pack-version', loader: 'pack-loader' }}
+        onChange={(nextLoader, nextVersion) => {
+          setLoader(nextLoader)
+          setGameVersion(nextVersion)
+        }}
+      />
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={onDone}>
           Cancel

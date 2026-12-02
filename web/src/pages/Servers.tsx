@@ -5,6 +5,7 @@ import { Copy, Plus, Server as ServerIcon, Users } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, SERVER_LOADERS, loaderLabel, type DescribedServer, type Loader } from '../api'
+import TargetPicker from '../components/TargetPicker'
 import { Badge, Button, Card, Empty, LoaderBadge, PhaseBadge, inputClass, selectClass, useToast } from '../ui'
 
 function NewServer({ onDone }: { onDone: () => void }) {
@@ -12,7 +13,6 @@ function NewServer({ onDone }: { onDone: () => void }) {
   const toast = useToast()
   const queryClient = useQueryClient()
   const packs = useQuery({ queryKey: ['packs'], queryFn: api.packs })
-  const versions = useQuery({ queryKey: ['game-versions'], queryFn: api.gameVersions, staleTime: Infinity })
   const [source, setSource] = useState<'pack' | 'plain'>('pack')
   const [packId, setPackId] = useState('')
   const [name, setName] = useState('')
@@ -55,20 +55,18 @@ function NewServer({ onDone }: { onDone: () => void }) {
             ))}
           </select>
         ) : (
-          <>
-            <select data-testid="server-version" className={selectClass} value={gameVersion} onChange={(event) => setGameVersion(event.target.value)}>
-              {versions.data?.map((version) => (
-                <option key={version.version}>{version.version}</option>
-              ))}
-            </select>
-            <select data-testid="server-loader" className={selectClass} value={loader} onChange={(event) => setLoader(event.target.value as Loader)}>
-              {SERVER_LOADERS.map((value) => (
-                <option key={value} value={value}>
-                  {loaderLabel(value)}
-                </option>
-              ))}
-            </select>
-          </>
+          <div className="col-span-2 lg:col-span-4">
+            <TargetPicker
+              loaders={SERVER_LOADERS}
+              loader={loader}
+              gameVersion={gameVersion}
+              testIds={{ version: 'server-version', loader: 'server-loader' }}
+              onChange={(nextLoader, nextVersion) => {
+                setLoader(nextLoader)
+                setGameVersion(nextVersion)
+              }}
+            />
+          </div>
         )}
         <select className={selectClass} value={memory} onChange={(event) => setMemory(event.target.value)}>
           {['2G', '3G', '4G', '6G', '8G'].map((value) => (

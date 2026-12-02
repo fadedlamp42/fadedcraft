@@ -6,6 +6,8 @@ import { Check, Download, Heart, Import, Plus, Search } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, formatCount, MOD_LOADERS, loaderLabel, type Loader, type SearchHit } from '../api'
+import { useOpenMod } from '../components/ModDrawer'
+import { useTargetPack } from '../target'
 import { Badge, Button, Card, LoaderBadge, ModIcon, SideBadges, inputClass, selectClass, useToast } from '../ui'
 
 const SORTS = [
@@ -15,16 +17,6 @@ const SORTS = [
   ['updated', 'Recently updated'],
   ['newest', 'Newest'],
 ]
-
-// the pack discover adds to; kept in localStorage so it survives navigation and reloads
-export function useTargetPack() {
-  const [target, setTargetState] = useState<string>(() => localStorage.getItem('fadedcraft.target') ?? '')
-  const setTarget = (value: string) => {
-    localStorage.setItem('fadedcraft.target', value)
-    setTargetState(value)
-  }
-  return [target, setTarget] as const
-}
 
 function useDebounced<T>(value: T, delay = 300) {
   const [debounced, setDebounced] = useState(value)
@@ -46,6 +38,7 @@ export default function Discover() {
   const [page, setPage] = useState(0)
   const [kind, setKind] = useState<'mod' | 'modpack'>('mod')
   const navigate = useNavigate()
+  const openMod = useOpenMod()
   const [target, setTarget] = useTargetPack()
   const debouncedQuery = useDebounced(query)
 
@@ -110,8 +103,9 @@ export default function Discover() {
         const extra = result.proposal.diff.added.filter((mod) => mod.required_by).map((mod) => mod.title)
         toast('green', `Added ${hit.title} as r${result.revision}` + (extra.length ? ` (+ ${extra.join(', ')})` : ''))
       } else {
-        const why = result.proposal.resolution.unavailable.map((entry) => `${entry.title}: ${entry.reason}`).join('; ')
-        toast('red', result.reason ?? `Could not add ${hit.title}: ${why || 'conflict'}`)
+        // the drawer explains exactly why, in plain words
+        toast('red', result.reason ?? `${hit.title} cannot be added to this pack`)
+        openMod(hit.slug)
       }
     },
     onError: (error) => toast('red', String(error)),
@@ -194,13 +188,15 @@ export default function Discover() {
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         {results.data?.hits.map((hit) => (
           <Card key={hit.project_id} className="group flex gap-4 p-4 transition-colors hover:border-ink-600">
-            <ModIcon url={hit.icon_url} title={hit.title} size={56} />
+            <button onClick={() => openMod(hit.slug)} className="shrink-0" aria-label={`open ${hit.title}`}>
+              <ModIcon url={hit.icon_url} title={hit.title} size={56} />
+            </button>
             <div className="min-w-0 flex-1">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <a href={`https://modrinth.com/${kind}/${hit.slug}`} target="_blank" rel="noreferrer" className="font-semibold text-zinc-50 hover:text-grass-300">
+                  <button data-testid={`open-${hit.slug}`} onClick={() => openMod(hit.slug)} className="text-left font-semibold text-zinc-50 hover:text-grass-300">
                     {hit.title}
-                  </a>
+                  </button>
                   <span className="ml-2 text-xs text-zinc-500">by {hit.author}</span>
                 </div>
                 {kind === 'modpack' && (

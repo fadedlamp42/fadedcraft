@@ -1,4 +1,6 @@
-//! http routes for hosted servers, including a live log stream (sse).
+//! http routes for hosted servers: create, start, stop and restart (with an
+//! in-game countdown), the console, the live log stream (sse), and the
+//! diagnoses and fixes for a server that will not stay up.
 
 use std::convert::Infallible;
 use std::time::Duration;
@@ -13,11 +15,14 @@ use serde_json::{json, Value};
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
 
+use crate::autofix::{diagnose_server, fix_server};
+use crate::diagnose::FixAction;
 use crate::error::{AppError, AppResult};
-use crate::model::{now, Loader, Server};
+use crate::lifecycle::{self, Countdown};
+use crate::model::{Loader, Server};
 use crate::ping::ping;
 use crate::state::AppState;
-use crate::verify::{server_environment, stage_pack};
+use crate::verify::stage_pack;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -25,16 +30,33 @@ pub fn routes() -> Router<AppState> {
         .route("/api/servers/{id}", get(get_server).delete(delete_server))
         .route("/api/servers/{id}/stop", post(stop_server))
         .route("/api/servers/{id}/start", post(start_server))
+        .route("/api/servers/{id}/restart", post(restart_server))
+        .route("/api/servers/{id}/scheduled", axum::routing::delete(cancel_scheduled))
+        .route("/api/servers/{id}/command", post(run_command))
+        .route("/api/servers/{id}/fix", post(apply_fix))
         .route("/api/servers/{id}/ping", post(ping_server))
         .route("/api/servers/{id}/logs", get(logs))
         .route("/api/servers/{id}/logs/stream", get(log_stream))
 }
 
+/// every way to reach a server, most useful first
+pub fn addresses(state: &AppState, server: &Server) -> Vec<Value> {
+    let mut addresses = vec![json!({ "label": state.config.public_label, "address": format!("{}:{}", state.config.public_host, server.port) })];
+    if let Some(lan) = state.config.lan_address() {
+        addresses.push(json!({ "label": "On your home network", "address": format!("{lan}:{}", server.port) }));
+    }
+    addresses
+}
+
 async fn describe(state: &AppState, server: &Server) -> Value {
+    let diagnoses = if server.ephemeral { vec![] } else { diagnose_server(state, server).await };
+    let addresses = addresses(state, server);
     json!({
         "server": server,
         "status": state.hosting.status(&server.id).await,
-        "address": format!("{}:{}", state.config.public_host, server.port),
+        "address": addresses[0]["address"],
+        "addresses": addresses,
+        "diagnoses": diagnoses,
     })
 }
 
@@ -75,38 +97,33 @@ async fn create_server(State(state): State<AppState>, Json(body): Json<NewServer
         .or(body.game_version.clone())
         .ok_or_else(|| AppError::BadRequest("pick a pack or a game version".into()))?;
     let loader = revision.as_ref().map(|r| r.lockfile.loader).or(body.loader).unwrap_or(Loader::Vanilla);
-    let server = Server {
-        id: uuid::Uuid::new_v4().simple().to_string()[..10].to_string(),
-        name: if body.name.trim().is_empty() { format!("{loader:?} {game_version}") } else { body.name.trim().to_string() },
-        pack_id: pack.as_ref().map(|p| p.id.clone()),
-        revision: revision.as_ref().map(|r| r.number),
-        game_version,
-        loader,
-        port: state.next_free_port()?,
-        memory: body.memory.unwrap_or_else(|| state.config.default_server_memory.clone()),
-        created_at: now(),
-        ephemeral: false,
-    };
+    if pack.is_none() {
+        state.targets.get(&state.modrinth, &state.http).await?.check(loader, &game_version)?;
+    }
+    let requested = body.memory.unwrap_or_else(|| state.config.default_server_memory.clone());
+    let hints = pack.as_ref().map(|pack| pack.hints.clone()).unwrap_or_default();
+    let name = if body.name.trim().is_empty() { format!("{} {game_version}", crate::model::loader_label(loader)) } else { body.name.trim().to_string() };
+    let mut server = Server::hosted(name, game_version, loader, state.next_free_port()?, requested);
+    // a pack that proved it needs more memory (autofix learned it) gets at least that
+    server.memory = crate::verify::larger_memory(&server.memory, hints.memory.as_deref().unwrap_or(""));
+    server.java_tag = hints.java_tag;
+    server.pack_id = pack.as_ref().map(|p| p.id.clone());
+    server.revision = revision.as_ref().map(|r| r.number);
     state.database.insert_server(&server)?;
     if let (Some(pack), Some(revision)) = (&pack, &revision) {
         stage_pack(&state.hosting, &server, pack, revision)?;
     }
-    let motd = match (&pack, &revision) {
-        (Some(pack), Some(revision)) => format!("{} r{} (fadedcraft)", pack.name, revision.number),
-        _ => format!("{} (fadedcraft)", server.name),
-    };
-    let environment = server_environment(&server, revision.as_ref(), &motd);
-    let hosting = state.hosting.clone();
+    let background = state.clone();
     let launched = server.clone();
     tokio::spawn(async move {
-        if let Err(error) = hosting.launch(&launched, environment).await {
-            hosting.note(&launched.id, format!("[fadedcraft] ERROR launching: {error}")).await;
+        if let Err(error) = lifecycle::start(&background, &launched).await {
+            background.hosting.note(&launched.id, format!("[fadedcraft] ERROR launching: {error}")).await;
         }
     });
     Ok(Json(describe(&state, &server).await))
 }
 
-fn find(state: &AppState, id: &str) -> AppResult<Server> {
+pub fn find(state: &AppState, id: &str) -> AppResult<Server> {
     state.database.get_server(id)?.ok_or_else(|| AppError::NotFound(format!("no server {id}")))
 }
 
@@ -115,23 +132,78 @@ async fn get_server(State(state): State<AppState>, Path(id): Path<String>) -> Ap
     Ok(Json(describe(&state, &server).await))
 }
 
+/// the server and its world go; its backups stay, in case the delete was a mistake
 async fn delete_server(State(state): State<AppState>, Path(id): Path<String>) -> AppResult<Json<Value>> {
     find(&state, &id)?;
+    state.hosting.set_scheduled(&id, None).await;
     state.hosting.remove(&id).await?;
     state.database.delete_server(&id)?;
-    Ok(Json(json!({ "deleted": true })))
+    Ok(Json(json!({ "deleted": true, "backups_kept_in": crate::backups::directory(&state, &id) })))
 }
 
-async fn stop_server(State(state): State<AppState>, Path(id): Path<String>) -> AppResult<Json<Value>> {
-    find(&state, &id)?;
-    state.hosting.stop(&id).await?;
-    Ok(Json(json!({ "stopping": true })))
+async fn stop_server(State(state): State<AppState>, Path(id): Path<String>, body: Option<Json<Countdown>>) -> AppResult<Json<Value>> {
+    let server = find(&state, &id)?;
+    let countdown = body.map(|Json(countdown)| countdown).unwrap_or_default();
+    if countdown.delay_seconds == 0 {
+        state.hosting.set_scheduled(&id, None).await;
+        state.hosting.stop(&id).await?;
+        return Ok(Json(json!({ "stopping": true })));
+    }
+    lifecycle::schedule(&state, &server, "stop", countdown).await?;
+    Ok(Json(describe(&state, &server).await))
 }
 
 async fn start_server(State(state): State<AppState>, Path(id): Path<String>) -> AppResult<Json<Value>> {
     let server = find(&state, &id)?;
-    state.hosting.restart(&server).await?;
+    state.hosting.forget_repairs(&id).await;
+    lifecycle::start(&state, &server).await?;
     Ok(Json(describe(&state, &server).await))
+}
+
+async fn restart_server(State(state): State<AppState>, Path(id): Path<String>, body: Option<Json<Countdown>>) -> AppResult<Json<Value>> {
+    let server = find(&state, &id)?;
+    lifecycle::schedule(&state, &server, "restart", body.map(|Json(countdown)| countdown).unwrap_or_default()).await?;
+    Ok(Json(describe(&state, &server).await))
+}
+
+async fn cancel_scheduled(State(state): State<AppState>, Path(id): Path<String>) -> AppResult<Json<Value>> {
+    let server = find(&state, &id)?;
+    lifecycle::cancel(&state, &server).await?;
+    Ok(Json(describe(&state, &server).await))
+}
+
+#[derive(Deserialize)]
+struct CommandBody {
+    command: String,
+}
+
+async fn run_command(State(state): State<AppState>, Path(id): Path<String>, Json(body): Json<CommandBody>) -> AppResult<Json<Value>> {
+    let server = find(&state, &id)?;
+    Ok(Json(json!({ "output": lifecycle::command(&state, &server, &body.command).await? })))
+}
+
+#[derive(Deserialize)]
+struct FixBody {
+    action: FixAction,
+    /// when the server is running: restart it after this countdown so the fix applies
+    countdown: Option<Countdown>,
+}
+
+/// apply a fix by hand; a stopped or crashed server boots again with it
+async fn apply_fix(State(state): State<AppState>, Path(id): Path<String>, Json(body): Json<FixBody>) -> AppResult<Json<Value>> {
+    let description = fix_server(&state, &id, &body.action, "fix").await?;
+    let server = find(&state, &id)?;
+    state.hosting.note(&id, format!("[fadedcraft] fix: {description}")).await;
+    if state.hosting.is_running(&id).await {
+        match body.countdown {
+            Some(countdown) => lifecycle::schedule(&state, &server, "restart", countdown).await?,
+            None => state.hosting.mark_restart_needed(&id).await,
+        }
+    } else {
+        state.hosting.forget_repairs(&id).await;
+        lifecycle::start(&state, &server).await?;
+    }
+    Ok(Json(json!({ "description": description, "server": describe(&state, &server).await })))
 }
 
 async fn ping_server(State(state): State<AppState>, Path(id): Path<String>) -> AppResult<Json<Value>> {

@@ -61,6 +61,38 @@ export interface PingResult {
   advertised_mods: number
 }
 
+export type FixAction =
+  | { kind: 'raise_memory'; to: string }
+  | { kind: 'lower_memory'; to: string }
+  | { kind: 'use_java'; tag: string }
+  | { kind: 'change_port' }
+  | { kind: 'relaunch' }
+  | { kind: 'update_loader' }
+  | { kind: 'add_mod'; mod_id: string }
+  | { kind: 'update_mod'; project_id: string; title: string }
+  | { kind: 'remove_mod'; project_id: string; title: string }
+  | { kind: 'make_client_only'; project_id: string; title: string }
+  | { kind: 'remove_stray_file'; file: string }
+  | { kind: 'set_property'; key: string; value: string }
+  | { kind: 'restore_backup' }
+
+export const PACK_FIXES: FixAction['kind'][] = ['update_loader', 'add_mod', 'update_mod', 'remove_mod', 'make_client_only']
+
+export interface Fix {
+  label: string
+  action: FixAction
+  automatic: boolean
+}
+
+export interface Diagnosis {
+  id: string
+  severity: 'fatal' | 'warning'
+  title: string
+  explanation: string
+  evidence: string[]
+  fixes: Fix[]
+}
+
 export interface Verification {
   status: 'running' | 'verified' | 'broken'
   boot_seconds: number | null
@@ -69,6 +101,10 @@ export interface Verification {
   loaded_mods: string[]
   ping: PingResult | null
   checked_at: string
+  memory: string | null
+  java_tag: string | null
+  repairs: string[]
+  diagnoses: Diagnosis[]
 }
 
 export interface RevisionSummary {
@@ -150,6 +186,9 @@ export interface Server {
   memory: string
   created_at: string
   ephemeral: boolean
+  java_tag: string | null
+  autofix: boolean
+  backup_interval_hours: number
 }
 
 export interface ServerStatus {
@@ -161,12 +200,125 @@ export interface ServerStatus {
   error_lines: string[]
   loaded_mods: string[]
   exit_code: number | null
+  scheduled: { action: 'restart' | 'stop'; at: string; announce: boolean } | null
+  restart_needed: boolean
+  repairs: string[]
+  generation: number
 }
 
 export interface DescribedServer {
   server: Server
   status: ServerStatus
   address: string
+  addresses: { label: string; address: string }[]
+  diagnoses: Diagnosis[]
+}
+
+export interface Targets {
+  releases: string[]
+  loaders: Partial<Record<Loader, string[] | null>>
+  unknown_because: Partial<Record<Loader, string>>
+}
+
+export interface Countdown {
+  delay_seconds: number
+  announce: boolean
+  message?: string
+}
+
+export interface Setting {
+  key: string
+  label: string
+  help: string
+  type: 'boolean' | 'integer' | 'choice' | 'text'
+  min?: number
+  max?: number
+  options?: string[]
+  default: string
+  new_world_only: boolean
+  group: string
+}
+
+export interface ServerSettings {
+  settings: { name: string; memory: string; java_tag: string | null; java_default: string; autofix: boolean; backup_interval_hours: number }
+  memory_options: string[]
+  java_options: string[]
+  schema: Setting[]
+  values: [string, string][]
+  managed: [string, string][]
+  world_exists: boolean
+  running: boolean
+  restart_needed: boolean
+}
+
+export interface SaveThen {
+  then?: 'save' | 'restart'
+  countdown?: Countdown
+}
+
+export interface Backup {
+  name: string
+  size: number
+  created_at: string
+  reason: string
+}
+
+export interface BackupList {
+  backups: Backup[]
+  interval_hours: number
+  kept: number
+  remote: string | null
+  last_sync: { remote: string; ok: boolean; message: string; at: string } | null
+  directory: string
+}
+
+export interface ProjectVersion {
+  id: string
+  name: string
+  version_number: string
+  version_type: string
+  game_versions: string[]
+  loaders: string[]
+  date_published: string
+  dependencies: { project_id: string | null; version_id: string | null; dependency_type: string }[]
+}
+
+export interface ProjectPage {
+  project: {
+    id: string
+    slug: string
+    title: string
+    description: string
+    body: string
+    icon_url: string | null
+    project_type: string
+    downloads: number
+    followers: number
+    categories: string[]
+    loaders: string[]
+    game_versions: string[]
+    client_side: string
+    server_side: string
+    published: string
+    updated: string
+    license: { id: string; name: string; url: string | null } | null
+    source_url: string | null
+    issues_url: string | null
+    wiki_url: string | null
+    discord_url: string | null
+    gallery: { url: string; title: string | null; description: string | null; featured: boolean }[]
+  }
+  members: { role: string; user: { username: string; avatar_url: string | null } }[]
+  versions: ProjectVersion[]
+}
+
+export interface Fit {
+  fits: boolean
+  already: boolean
+  brings?: string[]
+  unavailable?: Unavailable[]
+  conflicts?: Conflict[]
+  changes_others?: { project_id: string; title: string; from: string; to: string }[]
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -219,6 +371,32 @@ export const api = {
       `/api/mods/${id}/versions`,
     ),
   logs: (id: string) => request<{ lines: string[] }>(`/api/servers/${id}/logs?lines=800`),
+  targets: () => request<Targets>('/api/meta/targets'),
+  projectPage: (id: string) => request<ProjectPage>(`/api/mods/${id}/page`),
+  fit: (id: string, pack: string) => request<Fit>(`/api/mods/${id}/fit?pack=${pack}`),
+  verifyWith: (id: string, number: number, autofix: boolean) =>
+    post<{ started: boolean; server_id: string }>(`/api/packs/${id}/revisions/${number}/verify`, { autofix }),
+  fixRevision: (id: string, number: number, action: FixAction) =>
+    post<{ revision: number; message: string }>(`/api/packs/${id}/revisions/${number}/fix`, { action }),
+  restartServer: (id: string, countdown: Countdown) => post<DescribedServer>(`/api/servers/${id}/restart`, countdown),
+  stopServerIn: (id: string, countdown: Countdown) => post(`/api/servers/${id}/stop`, countdown),
+  cancelScheduled: (id: string) => request(`/api/servers/${id}/scheduled`, { method: 'DELETE' }),
+  command: (id: string, command: string) => post<{ output: string }>(`/api/servers/${id}/command`, { command }),
+  fixServer: (id: string, action: FixAction, countdown?: Countdown) =>
+    post<{ description: string }>(`/api/servers/${id}/fix`, { action, countdown }),
+  settings: (id: string) => request<ServerSettings>(`/api/servers/${id}/settings`),
+  saveSettings: (id: string, body: Record<string, unknown> & SaveThen) =>
+    request<{ saved: boolean; outcome: string }>(`/api/servers/${id}/settings`, { method: 'PUT', body: JSON.stringify(body) }),
+  files: (id: string) => request<{ files: { path: string; size: number; modified: string | null }[] }>(`/api/servers/${id}/files`),
+  readFile: (id: string, path: string) => request<{ path: string; content: string }>(`/api/servers/${id}/files/content?path=${encodeURIComponent(path)}`),
+  writeFile: (id: string, path: string, content: string, then: SaveThen) =>
+    request<{ saved: boolean; outcome: string }>(`/api/servers/${id}/files/content`, { method: 'PUT', body: JSON.stringify({ path, content, ...then }) }),
+  fileHistory: (id: string, path: string) =>
+    request<{ edits: { id: number; before: string | null; after: string; edited_at: string }[] }>(`/api/servers/${id}/files/history?path=${encodeURIComponent(path)}`),
+  backups: (id: string) => request<BackupList>(`/api/servers/${id}/backups`),
+  takeBackup: (id: string) => post<{ backup: Backup }>(`/api/servers/${id}/backups`),
+  restoreBackup: (id: string, name: string) => post<{ outcome: string }>(`/api/servers/${id}/backups/restore`, { name }),
+  newWorld: (id: string) => post<{ outcome: string }>(`/api/servers/${id}/new-world`),
 }
 
 export const formatCount = (value: number) =>

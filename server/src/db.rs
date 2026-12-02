@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use anyhow::Context;
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::model::{now, Lockfile, Pack, Revision, Server, Verification};
+use crate::model::{now, Lockfile, Pack, Revision, RuntimeHints, Verification};
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS packs (
@@ -44,6 +44,44 @@ CREATE TABLE IF NOT EXISTS servers (
 );
 ";
 
+/// columns and tables added after the first release, applied to older databases in place
+const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
+    ("servers", "java_tag", "TEXT"),
+    ("servers", "autofix", "INTEGER NOT NULL DEFAULT 1"),
+    ("servers", "backup_interval_hours", "INTEGER NOT NULL DEFAULT 6"),
+    ("servers", "rcon_password", "TEXT NOT NULL DEFAULT ''"),
+    ("packs", "hint_memory", "TEXT"),
+    ("packs", "hint_java_tag", "TEXT"),
+];
+
+const ADDED_TABLES: &str = "
+CREATE TABLE IF NOT EXISTS http_cache (
+    key TEXT PRIMARY KEY,
+    fetched_at INTEGER NOT NULL,
+    body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS config_edits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    before TEXT,
+    after TEXT NOT NULL,
+    edited_at TEXT NOT NULL
+);
+";
+
+fn migrate(connection: &Connection) -> rusqlite::Result<()> {
+    for (table, column, definition) in ADDED_COLUMNS {
+        let present: bool = connection
+            .prepare(&format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1"))?
+            .exists(params![column])?;
+        if !present {
+            connection.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"))?;
+        }
+    }
+    connection.execute_batch(ADDED_TABLES)
+}
+
 #[derive(Clone)]
 pub struct Database {
     connection: Arc<Mutex<Connection>>,
@@ -57,6 +95,7 @@ impl Database {
         let connection = Connection::open(path).context("opening the sqlite database")?;
         connection.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
         connection.execute_batch(SCHEMA)?;
+        migrate(&connection)?;
         Ok(Database { connection: Arc::new(Mutex::new(connection)) })
     }
 
@@ -65,10 +104,11 @@ impl Database {
         let connection = Connection::open_in_memory().expect("in-memory sqlite opens");
         connection.execute_batch("PRAGMA foreign_keys = ON;").expect("pragma");
         connection.execute_batch(SCHEMA).expect("schema");
+        migrate(&connection).expect("migrations");
         Database { connection: Arc::new(Mutex::new(connection)) }
     }
 
-    fn with<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> rusqlite::Result<T> {
+    pub(crate) fn with<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> rusqlite::Result<T> {
         let connection = self.connection.lock().expect("database mutex is never poisoned by design");
         work(&connection)
     }
@@ -90,16 +130,18 @@ impl Database {
     }
 
     pub fn list_packs(&self) -> rusqlite::Result<Vec<Pack>> {
-        let rows: Vec<(String, String, String, String)> = self.with(|c| {
-            let mut statement =
-                c.prepare("SELECT id, name, description, created_at FROM packs ORDER BY created_at DESC")?;
+        type PackRow = (String, String, String, String, Option<String>, Option<String>);
+        let rows: Vec<PackRow> = self.with(|c| {
+            let mut statement = c.prepare(
+                "SELECT id, name, description, created_at, hint_memory, hint_java_tag FROM packs ORDER BY created_at DESC",
+            )?;
             let rows = statement
-                .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(rows)
         })?;
         rows.into_iter()
-            .map(|(id, name, description, created_at)| {
+            .map(|(id, name, description, created_at, memory, java_tag)| {
                 let latest = self.latest_revision(&id)?;
                 Ok(Pack {
                     latest_revision: latest.as_ref().map(|revision| revision.number).unwrap_or(0),
@@ -108,9 +150,20 @@ impl Database {
                     name,
                     description,
                     created_at,
+                    hints: RuntimeHints { memory, java_tag },
                 })
             })
             .collect()
+    }
+
+    pub fn set_hints(&self, pack_id: &str, hints: &RuntimeHints) -> rusqlite::Result<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE packs SET hint_memory = ?2, hint_java_tag = ?3 WHERE id = ?1",
+                params![pack_id, hints.memory, hints.java_tag],
+            )
+            .map(|_| ())
+        })
     }
 
     pub fn get_pack(&self, id: &str) -> rusqlite::Result<Option<Pack>> {
@@ -189,53 +242,6 @@ impl Database {
                 .optional()
         })
     }
-
-    // ---- servers ----
-
-    pub fn insert_server(&self, server: &Server) -> rusqlite::Result<()> {
-        self.with(|c| {
-            c.execute(
-                "INSERT INTO servers (id, name, pack_id, revision, game_version, loader, port, memory, created_at, ephemeral)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                params![
-                    server.id,
-                    server.name,
-                    server.pack_id,
-                    server.revision,
-                    server.game_version,
-                    serde_json::to_value(server.loader).expect("loader").as_str().unwrap_or("vanilla"),
-                    server.port,
-                    server.memory,
-                    server.created_at,
-                    server.ephemeral,
-                ],
-            )
-            .map(|_| ())
-        })
-    }
-
-    pub fn list_servers(&self) -> rusqlite::Result<Vec<Server>> {
-        self.with(|c| {
-            let mut statement = c.prepare(
-                "SELECT id, name, pack_id, revision, game_version, loader, port, memory, created_at, ephemeral
-                 FROM servers ORDER BY created_at DESC",
-            )?;
-            let rows = statement.query_map([], server_from_row)?.collect();
-            rows
-        })
-    }
-
-    pub fn get_server(&self, id: &str) -> rusqlite::Result<Option<Server>> {
-        Ok(self.list_servers()?.into_iter().find(|server| server.id == id))
-    }
-
-    pub fn delete_server(&self, id: &str) -> rusqlite::Result<usize> {
-        self.with(|c| c.execute("DELETE FROM servers WHERE id = ?1", params![id]))
-    }
-
-    pub fn used_ports(&self) -> rusqlite::Result<Vec<u16>> {
-        Ok(self.list_servers()?.into_iter().map(|server| server.port).collect())
-    }
 }
 
 fn revision_from_row(row: &rusqlite::Row) -> rusqlite::Result<Revision> {
@@ -254,23 +260,7 @@ fn revision_from_row(row: &rusqlite::Row) -> rusqlite::Result<Revision> {
     })
 }
 
-fn server_from_row(row: &rusqlite::Row) -> rusqlite::Result<Server> {
-    let loader: String = row.get(5)?;
-    Ok(Server {
-        id: row.get(0)?,
-        name: row.get(1)?,
-        pack_id: row.get(2)?,
-        revision: row.get(3)?,
-        game_version: row.get(4)?,
-        loader: serde_json::from_value(serde_json::Value::String(loader)).map_err(json_error)?,
-        port: row.get(6)?,
-        memory: row.get(7)?,
-        created_at: row.get(8)?,
-        ephemeral: row.get(9)?,
-    })
-}
-
-fn json_error(error: serde_json::Error) -> rusqlite::Error {
+pub(crate) fn json_error(error: serde_json::Error) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error))
 }
 

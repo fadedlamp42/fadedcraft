@@ -4,22 +4,33 @@
 //! one binary serves the json api under /api and the built web app at /.
 
 mod api_packs;
+mod api_server_config;
 mod api_servers;
+mod autofix;
+mod backups;
 mod changes;
 mod config;
 mod db;
+mod db_servers;
+mod diagnose;
+mod diagnose_mods;
+mod diagnose_rules;
 mod docker;
 mod error;
+mod files;
 mod hosting;
 mod import;
+mod lifecycle;
 mod loaders;
 mod model;
 mod modrinth;
 mod monitor;
 mod mrpack;
 mod ping;
+mod properties;
 mod resolve;
 mod state;
+mod targets;
 mod verify;
 
 use std::time::Duration;
@@ -58,10 +69,15 @@ async fn main() -> anyhow::Result<()> {
         let _ = hosting.remove(&server.id).await;
         database.delete_server(&server.id)?;
     }
+    // servers made before fadedcraft owned server.properties have no console password yet
+    for mut server in database.list_servers()?.into_iter().filter(|server| server.rcon_password.is_empty()) {
+        server.rcon_password = model::short_id() + &model::short_id();
+        database.update_server(&server)?;
+    }
     hosting.reattach_all().await;
 
     let state = AppState {
-        modrinth: Modrinth::new(&config.modrinth_contact),
+        modrinth: Modrinth::new(&config.modrinth_contact, Some(database.clone())),
         http: reqwest::Client::builder()
             .user_agent(format!("fadedcraft/{} ({})", env!("CARGO_PKG_VERSION"), config.modrinth_contact))
             .timeout(Duration::from_secs(30))
@@ -69,13 +85,22 @@ async fn main() -> anyhow::Result<()> {
         hosting,
         database,
         config: config.clone(),
+        targets: targets::TargetCache::default(),
+        backups: Default::default(),
     };
+    for server in state.database.list_servers()?.into_iter().filter(|server| !server.ephemeral) {
+        if state.hosting.is_running(&server.id).await {
+            autofix::watch(state.clone(), server.id.clone());
+        }
+    }
+    backups::spawn_scheduler(state.clone());
 
     let web = ServeDir::new(&config.web_directory).fallback(ServeFile::new(config.web_directory.join("index.html")));
     let app = Router::new()
         .route("/api/health", get(|| async { Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") })) }))
         .merge(api_packs::routes())
         .merge(api_servers::routes())
+        .merge(api_server_config::routes())
         .fallback_service(web)
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())

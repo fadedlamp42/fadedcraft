@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use crate::changes::{diff, propose, Edit};
 use crate::error::{AppError, AppResult};
-use crate::model::{now, Loader, Server};
+use crate::model::{Loader, Server};
 use crate::modrinth::SearchQuery;
 use crate::state::AppState;
 use crate::{import, mrpack, verify};
@@ -19,9 +19,12 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/meta/game-versions", get(game_versions))
         .route("/api/meta/categories", get(categories))
+        .route("/api/meta/targets", get(targets))
         .route("/api/mods/search", get(search))
         .route("/api/mods/{id}", get(project))
         .route("/api/mods/{id}/versions", get(project_versions))
+        .route("/api/mods/{id}/page", get(project_page))
+        .route("/api/mods/{id}/fit", get(project_fit))
         .route("/api/packs", get(list_packs).post(create_pack))
         .route("/api/packs/import", post(import_pack))
         .route("/api/packs/{id}", get(get_pack).delete(delete_pack))
@@ -30,6 +33,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/packs/{id}/revisions/{number}", get(get_revision))
         .route("/api/packs/{id}/revisions/{number}/mrpack", get(download_mrpack))
         .route("/api/packs/{id}/revisions/{number}/verify", post(start_verification))
+        .route("/api/packs/{id}/revisions/{number}/fix", post(fix_revision))
         .route("/api/packs/{id}/diff", get(get_diff))
         .route("/api/packs/{id}/fork", post(fork))
 }
@@ -59,6 +63,62 @@ async fn categories(State(state): State<AppState>) -> AppResult<Json<Value>> {
         .filter(|category| category["project_type"] == "mod" && category["header"] == "categories")
         .collect();
     Ok(Json(Value::Array(categories)))
+}
+
+async fn targets(State(state): State<AppState>) -> AppResult<Json<Value>> {
+    Ok(Json(serde_json::to_value(state.targets.get(&state.modrinth, &state.http).await?).expect("serializes")))
+}
+
+/// everything a mod's own page shows, so the ui never sends anyone to another site
+async fn project_page(State(state): State<AppState>, Path(id): Path<String>) -> AppResult<Json<Value>> {
+    let project = state.modrinth.project_page(&id).await?;
+    let members = state.modrinth.members(&id).await.unwrap_or(Value::Array(vec![]));
+    let versions: Vec<Value> = state
+        .modrinth
+        .all_versions(&id)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .take(200)
+        .map(|version| {
+            json!({
+                "id": version.id,
+                "name": version.name,
+                "version_number": version.version_number,
+                "version_type": version.version_type,
+                "game_versions": version.game_versions,
+                "loaders": version.loaders,
+                "date_published": version.date_published,
+                "dependencies": version.dependencies,
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "project": project, "members": members, "versions": versions })))
+}
+
+#[derive(Deserialize)]
+struct FitQuery {
+    pack: String,
+}
+
+/// whether a mod can join a pack, and what else it would bring, without writing anything
+async fn project_fit(State(state): State<AppState>, Path(id): Path<String>, Query(query): Query<FitQuery>) -> AppResult<Json<Value>> {
+    let latest = state.database.latest_revision(&query.pack)?.ok_or_else(|| AppError::NotFound(format!("no pack {}", query.pack)))?;
+    let project = state.modrinth.project(&id).await?;
+    if latest.lockfile.mods.iter().any(|entry| entry.project_id == project.id) {
+        return Ok(Json(json!({ "fits": true, "already": true })));
+    }
+    let edit = Edit { add: vec![project.id.clone()], ..Default::default() };
+    let proposal = propose(&state.modrinth, &state.http, Some(&latest.lockfile), &edit, None).await?;
+    let brings: Vec<&str> = proposal.diff.added.iter().filter(|entry| entry.project_id != project.id).map(|entry| entry.title.as_str()).collect();
+    Ok(Json(json!({
+        "fits": proposal.resolution.is_clean(),
+        "already": false,
+        "brings": brings,
+        "unavailable": proposal.resolution.unavailable,
+        "conflicts": proposal.resolution.conflicts,
+        "changes_others": proposal.diff.changed,
+    })))
 }
 
 async fn search(State(state): State<AppState>, Query(query): Query<SearchQuery>) -> AppResult<Json<Value>> {
@@ -94,6 +154,7 @@ async fn create_pack(State(state): State<AppState>, Json(body): Json<NewPack>) -
     if body.name.trim().is_empty() {
         return Err(AppError::BadRequest("a pack needs a name".into()));
     }
+    state.targets.get(&state.modrinth, &state.http).await?.check(body.loader, &body.game_version)?;
     let edit = Edit {
         add: body.mods,
         game_version: Some(body.game_version),
@@ -137,11 +198,23 @@ async fn proposal_for(state: &AppState, id: &str, edit: &Edit) -> AppResult<crat
     propose(&state.modrinth, &state.http, Some(&latest.lockfile), edit, restore).await
 }
 
+/// a version or loader change must land on a combination that exists
+async fn check_target(state: &AppState, id: &str, edit: &Edit) -> AppResult<()> {
+    if edit.game_version.is_none() && edit.loader.is_none() {
+        return Ok(());
+    }
+    let latest = state.database.latest_revision(id)?.ok_or_else(|| AppError::NotFound(format!("no pack {id}")))?;
+    let game_version = edit.game_version.clone().unwrap_or(latest.lockfile.game_version);
+    state.targets.get(&state.modrinth, &state.http).await?.check(edit.loader.unwrap_or(latest.lockfile.loader), &game_version)
+}
+
 async fn preview(State(state): State<AppState>, Path(id): Path<String>, Json(edit): Json<Edit>) -> AppResult<Json<Value>> {
+    check_target(&state, &id, &edit).await?;
     Ok(Json(serde_json::to_value(proposal_for(&state, &id, &edit).await?).expect("serializes")))
 }
 
 async fn commit(State(state): State<AppState>, Path(id): Path<String>, Json(edit): Json<Edit>) -> AppResult<Json<Value>> {
+    check_target(&state, &id, &edit).await?;
     let proposal = proposal_for(&state, &id, &edit).await?;
     if !proposal.resolution.is_clean() && !edit.allow_partial {
         return Ok(Json(json!({ "committed": false, "proposal": proposal })));
@@ -167,24 +240,51 @@ async fn download_mrpack(State(state): State<AppState>, Path((id, number)): Path
     Ok(([(header::CONTENT_TYPE, "application/x-modrinth-modpack+zip".to_string()), (header::CONTENT_DISPOSITION, disposition)], bytes))
 }
 
-async fn start_verification(State(state): State<AppState>, Path((id, number)): Path<(String, i64)>) -> AppResult<Json<Value>> {
+#[derive(Deserialize, Default)]
+struct VerifyBody {
+    /// repair what it can and verify the repaired revision (default on)
+    autofix: Option<bool>,
+}
+
+async fn start_verification(
+    State(state): State<AppState>,
+    Path((id, number)): Path<(String, i64)>,
+    body: Option<Json<VerifyBody>>,
+) -> AppResult<Json<Value>> {
     let pack = state.database.get_pack(&id)?.ok_or_else(|| AppError::NotFound(format!("no pack {id}")))?;
     let revision = state.database.revision(&id, number)?.ok_or_else(|| AppError::NotFound(format!("no revision r{number}")))?;
-    let server = Server {
-        id: format!("verify-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
-        name: format!("verify {} r{number}", pack.name),
-        pack_id: Some(id.clone()),
-        revision: Some(number),
-        game_version: revision.lockfile.game_version.clone(),
-        loader: revision.lockfile.loader,
-        port: state.next_free_port()?,
-        memory: state.config.default_server_memory.clone(),
-        created_at: now(),
-        ephemeral: true,
-    };
+    let autofix = body.and_then(|Json(body)| body.autofix).unwrap_or(true);
+    let mut server = Server::hosted(
+        format!("verify {} r{number}", pack.name),
+        revision.lockfile.game_version.clone(),
+        revision.lockfile.loader,
+        state.next_free_port()?,
+        state.config.default_server_memory.clone(),
+    );
+    server.id = format!("verify-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    server.pack_id = Some(id.clone());
+    server.revision = Some(number);
+    server.ephemeral = true;
+    server.autofix = false;
+    server.backup_interval_hours = 0;
     state.database.insert_server(&server)?;
-    tokio::spawn(verify::verify(state.hosting.clone(), state.database.clone(), pack, revision, server.clone()));
-    Ok(Json(json!({ "started": true, "server_id": server.id })))
+    tokio::spawn(verify::verify(state.clone(), pack, revision, server.clone(), autofix));
+    Ok(Json(json!({ "started": true, "server_id": server.id, "autofix": autofix })))
+}
+
+#[derive(Deserialize)]
+struct RevisionFixBody {
+    action: crate::diagnose::FixAction,
+}
+
+/// apply a fix a broken verdict offered (removing a mod, say) as the next revision
+async fn fix_revision(State(state): State<AppState>, Path((id, number)): Path<(String, i64)>, Json(body): Json<RevisionFixBody>) -> AppResult<Json<Value>> {
+    let base = state.database.revision(&id, number)?.ok_or_else(|| AppError::NotFound(format!("no revision r{number}")))?;
+    if !body.action.changes_pack() {
+        return Err(AppError::BadRequest("that fix belongs to a server, not the pack; verifying again with autofix applies it".into()));
+    }
+    let (revision, message) = crate::autofix::fix_pack(&state, &id, &base, &body.action, "fix").await?;
+    Ok(Json(json!({ "revision": revision, "message": message })))
 }
 
 #[derive(Deserialize)]
@@ -214,7 +314,7 @@ async fn fork(State(state): State<AppState>, Path(id): Path<String>, Json(body):
     }
     .ok_or_else(|| AppError::NotFound(format!("no pack {id}")))?;
     let original = state.database.get_pack(&id)?.ok_or_else(|| AppError::NotFound(format!("no pack {id}")))?;
-    let new_id = uuid::Uuid::new_v4().simple().to_string()[..10].to_string();
+    let new_id = crate::model::short_id();
     state.database.create_pack(&new_id, &body.name, &original.description)?;
     let message = format!("fork of {} r{}", original.name, source.number);
     state.database.append_revision(&new_id, &message, &source.lockfile)?;

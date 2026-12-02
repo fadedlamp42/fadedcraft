@@ -18,10 +18,13 @@ use crate::db::Database;
 use crate::docker;
 use crate::error::{AppError, AppResult};
 use crate::model::Server;
+use crate::properties::{prepare_for_launch, PropertiesFile};
 use crate::monitor::{classify, is_error_line, loaded_mod, Observation, Phase};
 use crate::ping::{ping, PingResult};
 
 const LOG_LINES_KEPT: usize = 3000;
+/// every launch logs a line starting with this, so a reader can tell boots apart
+pub const LAUNCH_MARKER: &str = "[fadedcraft] starting on";
 const ERROR_LINES_KEPT: usize = 40;
 
 #[derive(Clone, Debug, Serialize)]
@@ -35,13 +38,32 @@ pub struct Status {
     /// mods the loader reported loading (fabric and quilt list them at startup)
     pub loaded_mods: Vec<String>,
     pub exit_code: Option<i64>,
+    /// a restart or stop counting down, announced in game
+    pub scheduled: Option<Scheduled>,
+    /// settings were saved while it ran; they apply at the next start
+    pub restart_needed: bool,
+    /// what autofix changed to get this server booting, oldest first
+    pub repairs: Vec<String>,
+    /// bumps on every launch; a log follower from an older launch never writes into a newer one
+    pub generation: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Scheduled {
+    /// "restart" or "stop"
+    pub action: String,
+    /// rfc3339 moment it happens
+    pub at: String,
+    pub announce: bool,
 }
 
 pub struct Runtime {
     status: Status,
     log: VecDeque<String>,
     lines: broadcast::Sender<String>,
-    stopping: bool,
+    pub stopping: bool,
+    /// keys of every fix autofix has applied since the person last started it by hand
+    pub tried_fixes: Vec<String>,
     /// lines still to keep after a fatal one: loaders print the specifics
     /// (which mod, which version range) on the lines that follow
     context_after_fatal: usize,
@@ -59,12 +81,29 @@ impl Runtime {
                 error_lines: vec![],
                 loaded_mods: vec![],
                 exit_code: None,
+                scheduled: None,
+                restart_needed: false,
+                repairs: vec![],
+                generation: 0,
             },
             log: VecDeque::new(),
             lines: broadcast::channel(1024).0,
             stopping: false,
+            tried_fixes: vec![],
             context_after_fatal: 0,
         }
+    }
+
+    /// a fresh runtime for the next launch that keeps the console, the
+    /// subscribers and autofix's memory of what it already tried
+    fn relaunched(&mut self) {
+        let mut next = Runtime::new();
+        next.log = std::mem::take(&mut self.log);
+        next.lines = self.lines.clone();
+        next.tried_fixes = std::mem::take(&mut self.tried_fixes);
+        next.status.repairs = std::mem::take(&mut self.status.repairs);
+        next.status.generation = self.status.generation + 1;
+        *self = next;
     }
 
     /// record one log line and fold what it says into the status
@@ -161,24 +200,29 @@ impl Hosting {
         self.runtime(server_id).await.lock().await.observe(line);
     }
 
-    /// pull the image, create and start the container, and follow its log
-    pub async fn launch(&self, server: &Server, environment: Vec<String>) -> AppResult<()> {
+    /// write server.properties, pull the image, (re)create the container
+    /// from the server's current settings, start it, and follow its log.
+    /// every start goes through here, so a changed memory, java or port
+    /// always takes effect.
+    pub async fn launch(&self, server: &Server) -> AppResult<()> {
         let runtime = self.runtime(&server.id).await;
-        {
-            let mut runtime = runtime.lock().await;
-            *runtime = Runtime::new();
-        }
-        let tag = docker::java_tag(&server.game_version);
-        let hosting = self.clone();
-        let server_id = server.id.clone();
-        self.note(&server.id, format!("[fadedcraft] pulling {}:{tag}", docker::IMAGE)).await;
-        docker::pull_image(&self.docker, tag, |_| {}).await.map_err(AppError::Internal)?;
+        runtime.lock().await.relaunched();
+        let tag = server.image_tag();
+        self.note(&server.id, format!("{LAUNCH_MARKER} {}:{tag} with {} memory", docker::IMAGE, server.memory)).await;
+        docker::pull_image(&self.docker, &tag, |_| {}).await.map_err(AppError::Internal)?;
         let data_directory = self.data_directory(&server.id);
         std::fs::create_dir_all(&data_directory).map_err(|error| AppError::Internal(error.into()))?;
+        let properties_path = data_directory.join("server.properties");
+        let mut properties = PropertiesFile::parse(&std::fs::read_to_string(&properties_path).unwrap_or_default());
+        prepare_for_launch(&mut properties, &server.rcon_password, &format!("{} (fadedcraft)", server.name));
+        std::fs::write(&properties_path, properties.render()).map_err(|error| AppError::Internal(error.into()))?;
+        std::fs::write(data_directory.join("eula.txt"), "eula=true\n").map_err(|error| AppError::Internal(error.into()))?;
+        let has_pack = server.pack_id.is_some() && server.loader.takes_mods() && data_directory.join("pack.mrpack").exists();
+        let environment = docker::environment(server, has_pack);
         docker::remove(&self.docker, &server.id).await.map_err(AppError::Internal)?;
         docker::create(&self.docker, server, &data_directory, environment).await.map_err(AppError::Internal)?;
         docker::start(&self.docker, &server.id).await.map_err(AppError::Internal)?;
-        hosting.note(&server_id, "[fadedcraft] container started".into()).await;
+        self.note(&server.id, "[fadedcraft] container started".into()).await;
         self.follow(server, "all");
         Ok(())
     }
@@ -190,11 +234,15 @@ impl Hosting {
         let tail = tail.to_string();
         tokio::spawn(async move {
             let runtime = hosting.runtime(&server.id).await;
+            let generation = runtime.lock().await.status.generation;
             let mut lines = Box::pin(docker::follow_logs(&hosting.docker, &server.id, &tail));
             let mut pinged = false;
             while let Some(line) = lines.next().await {
                 let became_ready = {
                     let mut runtime = runtime.lock().await;
+                    if runtime.status.generation != generation {
+                        return;
+                    }
                     runtime.observe(line);
                     runtime.status.phase == Phase::Ready && !pinged
                 };
@@ -205,6 +253,9 @@ impl Hosting {
             }
             let final_state = docker::state(&hosting.docker, &server.id).await;
             let mut runtime = runtime.lock().await;
+            if runtime.status.generation != generation {
+                return;
+            }
             runtime.status.exit_code = final_state.map(|(_, code)| code);
             let still_running = final_state.map(|(running, _)| running).unwrap_or(false);
             if !still_running {
@@ -244,12 +295,41 @@ impl Hosting {
         docker::stop(&self.docker, server_id).await.map_err(AppError::Internal)
     }
 
-    pub async fn restart(&self, server: &Server) -> AppResult<()> {
-        let runtime = self.runtime(&server.id).await;
-        *runtime.lock().await = Runtime::new();
-        docker::start(&self.docker, &server.id).await.map_err(AppError::Internal)?;
-        self.follow(server, "0");
-        Ok(())
+    /// whether the container is up (installing, starting or ready)
+    pub async fn is_running(&self, server_id: &str) -> bool {
+        matches!(docker::state(&self.docker, server_id).await, Some((true, _)))
+    }
+
+    pub async fn set_scheduled(&self, server_id: &str, scheduled: Option<Scheduled>) {
+        self.runtime(server_id).await.lock().await.status.scheduled = scheduled;
+    }
+
+    pub async fn mark_restart_needed(&self, server_id: &str) {
+        self.runtime(server_id).await.lock().await.status.restart_needed = true;
+    }
+
+    /// remember a repair autofix made, and that it was tried
+    pub async fn record_repair(&self, server_id: &str, fix_key: String, description: String) {
+        let runtime = self.runtime(server_id).await;
+        let mut runtime = runtime.lock().await;
+        runtime.tried_fixes.push(fix_key);
+        runtime.status.repairs.push(description);
+    }
+
+    pub async fn tried_fixes(&self, server_id: &str) -> Vec<String> {
+        self.runtime(server_id).await.lock().await.tried_fixes.clone()
+    }
+
+    /// a start by hand is a fresh attempt: autofix may try everything again
+    pub async fn forget_repairs(&self, server_id: &str) {
+        let runtime = self.runtime(server_id).await;
+        let mut runtime = runtime.lock().await;
+        runtime.tried_fixes.clear();
+        runtime.status.repairs.clear();
+    }
+
+    pub async fn is_stopping(&self, server_id: &str) -> bool {
+        self.runtime(server_id).await.lock().await.stopping
     }
 
     pub async fn remove(&self, server_id: &str) -> AppResult<()> {
@@ -271,8 +351,8 @@ impl Hosting {
                     self.note(&server.id, "[fadedcraft] re-attached after restart".into()).await;
                     self.follow(&server, "400");
                 }
-                Some((false, _)) => self.runtime(&server.id).await.lock().await.status.phase = Phase::Stopped,
-                None => {}
+                // no container (never started, or removed): nothing is running
+                Some((false, _)) | None => self.runtime(&server.id).await.lock().await.status.phase = Phase::Stopped,
             }
         }
     }

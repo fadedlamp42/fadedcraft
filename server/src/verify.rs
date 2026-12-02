@@ -2,20 +2,28 @@
 //! log until "Done" or a fatal line, ping the port, record the verdict on
 //! the revision, and tear the server down.
 //!
+//! with autofix on, a broken boot is diagnosed and its automatic fix is
+//! applied before booting again: server fixes (memory, java) become the
+//! pack's runtime hints, pack fixes become a new revision, which is then
+//! verified in turn. every revision on the way keeps its own verdict, so the
+//! history shows what broke and what repaired it.
+//!
 //! "verified" means a real minecraft server loaded every mod in the lockfile
 //! and answered a server list ping. it does not mean the client side works;
 //! client-only mods are skipped by the server, exactly as in the real pack.
 
 use std::time::{Duration, Instant};
 
-use crate::db::Database;
-use crate::docker;
+use crate::autofix::{evidence_lines, fix_pack, MAX_REPAIRS};
+use crate::diagnose::{diagnose, next_automatic_fix, Context, FixAction};
 use crate::error::AppResult;
 use crate::hosting::Hosting;
-use crate::model::{now, Pack, Revision, Server, Verification, VerificationStatus};
+use crate::model::{now, Pack, Revision, RuntimeHints, Server, Verification, VerificationStatus};
 use crate::monitor::Phase;
 use crate::mrpack;
 use crate::ping::ping;
+use crate::properties::{apply_edits, PropertiesFile};
+use crate::state::AppState;
 
 pub const BOOT_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 /// an install that dies on the network (modrinth or a cdn resetting the
@@ -33,39 +41,138 @@ pub fn stage_pack(hosting: &Hosting, server: &Server, pack: &Pack, revision: &Re
     Ok(())
 }
 
-pub fn server_environment(server: &Server, revision: Option<&Revision>, motd: &str) -> Vec<String> {
-    let has_pack = revision.map(|r| r.lockfile.loader.takes_mods()).unwrap_or(false);
-    docker::environment(server, has_pack, motd)
-}
-
-/// run in the background; the verdict lands on the revision row
-pub async fn verify(hosting: Hosting, database: Database, pack: Pack, revision: Revision, server: Server) {
-    let running = Verification {
-        status: VerificationStatus::Running,
+fn verdict(status: VerificationStatus, reason: Option<String>, log_excerpt: Vec<String>, server: &Server) -> Verification {
+    Verification {
+        status,
         boot_seconds: None,
-        reason: None,
-        log_excerpt: vec![],
+        reason,
+        log_excerpt,
         loaded_mods: vec![],
         ping: None,
         checked_at: now(),
+        memory: Some(server.memory.clone()),
+        java_tag: Some(server.image_tag()),
+        repairs: vec![],
+        diagnoses: vec![],
+    }
+}
+
+/// the larger of two docker memory sizes ("3G" vs "6G")
+pub fn larger_memory(a: &str, b: &str) -> String {
+    let gigabytes = |value: &str| value.trim_end_matches(['G', 'g']).parse::<u32>().unwrap_or(0);
+    if gigabytes(b) > gigabytes(a) { b.to_string() } else { a.to_string() }
+}
+
+/// run in the background; each verdict lands on its revision row
+pub async fn verify(state: AppState, mut pack: Pack, mut revision: Revision, mut server: Server, autofix: bool) {
+    let mut repairs: Vec<String> = Vec::new();
+    let mut tried: Vec<String> = Vec::new();
+    let _ = state.database.set_verification(&pack.id, revision.number, &verdict(VerificationStatus::Running, None, vec![], &server));
+    loop {
+        server.memory = larger_memory(&server.memory, pack.hints.memory.as_deref().unwrap_or(""));
+        server.java_tag = pack.hints.java_tag.clone().or(server.java_tag.clone());
+        let mut result = boot_and_judge(&state.hosting, &pack, &revision, &server).await;
+        if result.status == VerificationStatus::Verified {
+            result.repairs = repairs.clone();
+            let _ = state.database.set_verification(&pack.id, revision.number, &result);
+            break;
+        }
+        let lines = evidence_lines(&state, &server.id).await;
+        let status = state.hosting.status(&server.id).await;
+        let tag = server.image_tag();
+        let context = Context { lockfile: Some(&revision.lockfile), memory: &server.memory, image_tag: &tag, default_image_tag: crate::docker::java_tag(&server.game_version), exit_code: status.exit_code, stopping: false };
+        result.diagnoses = diagnose(&lines, &context);
+        result.repairs = repairs.clone();
+        let mut moved_on = false;
+        while autofix && repairs.len() < MAX_REPAIRS && !moved_on {
+            let Some((_, fix)) = next_automatic_fix(&result.diagnoses, &tried) else { break };
+            tried.push(fix.action.key());
+            match apply(&state, &mut pack, &revision, &mut server, &fix.action).await {
+                Ok((description, next_revision)) => {
+                    repairs.push(description.clone());
+                    state.hosting.note(&server.id, format!("[fadedcraft] autofix: {}: {description}", fix.label)).await;
+                    if let Some(next_revision) = next_revision {
+                        result.repairs.push(format!("{description}; verifying r{} next", next_revision.number));
+                        let _ = state.database.set_verification(&pack.id, revision.number, &result);
+                        revision = next_revision;
+                        let _ = state.database.set_verification(&pack.id, revision.number, &verdict(VerificationStatus::Running, None, vec![], &server));
+                    }
+                    moved_on = true;
+                }
+                Err(error) => repairs.push(format!("tried {}: {error}", fix.label)),
+            }
+        }
+        if !moved_on {
+            result.repairs = repairs.clone();
+            let _ = state.database.set_verification(&pack.id, revision.number, &result);
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(3)).await;
+    }
+    let _ = state.hosting.remove(&server.id).await;
+    let _ = state.database.delete_server(&server.id);
+    tracing::info!(pack = %pack.id, revision = revision.number, repairs = repairs.len(), "verification finished");
+}
+
+/// apply one fix inside a verification; returns what changed and, for pack fixes, the new revision
+async fn apply(state: &AppState, pack: &mut Pack, revision: &Revision, server: &mut Server, action: &FixAction) -> AppResult<(String, Option<Revision>)> {
+    let data_directory = state.hosting.data_directory(&server.id);
+    let remember = |pack: &mut Pack, hints: RuntimeHints| -> AppResult<()> {
+        state.database.set_hints(&pack.id, &hints)?;
+        pack.hints = hints;
+        Ok(())
     };
-    let _ = database.set_verification(&pack.id, revision.number, &running);
-    let verdict = boot_and_judge(&hosting, &pack, &revision, &server).await;
-    let _ = database.set_verification(&pack.id, revision.number, &verdict);
-    let _ = hosting.remove(&server.id).await;
-    let _ = database.delete_server(&server.id);
-    tracing::info!(pack = %pack.id, revision = revision.number, status = ?verdict.status, "verification finished");
+    match action {
+        FixAction::RaiseMemory { to } => {
+            let description = format!("memory {} -> {to} (servers of this pack now get {to})", server.memory);
+            server.memory = to.clone();
+            let hints = RuntimeHints { memory: Some(to.clone()), ..pack.hints.clone() };
+            remember(pack, hints)?;
+            Ok((description, None))
+        }
+        FixAction::UseJava { tag } => {
+            let description = format!("java {} -> {tag} (servers of this pack now run {tag})", server.image_tag());
+            server.java_tag = Some(tag.clone());
+            let hints = RuntimeHints { java_tag: Some(tag.clone()), ..pack.hints.clone() };
+            remember(pack, hints)?;
+            Ok((description, None))
+        }
+        FixAction::ChangePort => {
+            server.port = state.next_free_port_except(Some(server.port))?;
+            state.database.update_server(server)?;
+            Ok((format!("moved to port {}", server.port), None))
+        }
+        FixAction::Relaunch => Ok(("booted again".into(), None)),
+        FixAction::SetProperty { key, value } => {
+            let path = data_directory.join("server.properties");
+            let mut file = PropertiesFile::parse(&std::fs::read_to_string(&path).unwrap_or_default());
+            apply_edits(&mut file, &[(key.clone(), value.clone())])?;
+            std::fs::write(&path, file.render()).map_err(|error| anyhow::anyhow!(error))?;
+            Ok((format!("{key}={value}"), None))
+        }
+        FixAction::RemoveStrayFile { file } => {
+            let _ = std::fs::remove_file(data_directory.join("mods").join(file.replace(['/', '\\'], "")));
+            Ok((format!("deleted the extra mods/{file}"), None))
+        }
+        pack_fix if pack_fix.changes_pack() => {
+            let (number, message) = fix_pack(state, &pack.id, revision, pack_fix, "autofix").await?;
+            let next = state.database.revision(&pack.id, number)?.expect("just written");
+            server.revision = Some(number);
+            Ok((format!("{message} -> r{number}"), Some(next)))
+        }
+        other => Err(crate::error::AppError::BadRequest(format!("{other:?} is not something a verification can do"))),
+    }
 }
 
 async fn boot_and_judge(hosting: &Hosting, pack: &Pack, revision: &Revision, server: &Server) -> Verification {
     let mut attempt = 1;
     loop {
-        let (verdict, failed_while_installing) = attempt_boot(hosting, pack, revision, server).await;
+        let (result, failed_while_installing) = attempt_boot(hosting, pack, revision, server).await;
         if !failed_while_installing || attempt >= INSTALL_ATTEMPTS {
-            return verdict;
+            return result;
         }
         hosting
-            .note(&server.id, format!("[fadedcraft] install failed ({}); retrying, attempt {}", verdict.reason.clone().unwrap_or_default(), attempt + 1))
+            .note(&server.id, format!("[fadedcraft] install failed ({}); retrying, attempt {}", result.reason.clone().unwrap_or_default(), attempt + 1))
             .await;
         attempt += 1;
         tokio::time::sleep(Duration::from_secs(10)).await;
@@ -74,20 +181,11 @@ async fn boot_and_judge(hosting: &Hosting, pack: &Pack, revision: &Revision, ser
 
 /// one boot: the verdict, and whether a failure happened before minecraft started loading
 async fn attempt_boot(hosting: &Hosting, pack: &Pack, revision: &Revision, server: &Server) -> (Verification, bool) {
-    let broken = |reason: String, log_excerpt: Vec<String>| Verification {
-        status: VerificationStatus::Broken,
-        boot_seconds: None,
-        reason: Some(reason),
-        log_excerpt,
-        loaded_mods: vec![],
-        ping: None,
-        checked_at: now(),
-    };
+    let broken = |reason: String, log_excerpt: Vec<String>| verdict(VerificationStatus::Broken, Some(reason), log_excerpt, server);
     if let Err(error) = stage_pack(hosting, server, pack, revision) {
         return (broken(format!("could not write the pack: {error}"), vec![]), false);
     }
-    let environment = server_environment(server, Some(revision), &format!("fadedcraft verifying {} r{}", pack.name, revision.number));
-    if let Err(error) = hosting.launch(server, environment).await {
+    if let Err(error) = hosting.launch(server).await {
         return (broken(format!("could not start the server: {error}"), vec![]), true);
     }
     let started = Instant::now();
@@ -100,6 +198,9 @@ async fn attempt_boot(hosting: &Hosting, pack: &Pack, revision: &Revision, serve
             break;
         }
         if status.phase == Phase::Crashed || status.phase == Phase::Stopped {
+            // the loader prints which mod and which version on the lines after the fatal one
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            let status = hosting.status(&server.id).await;
             let mut excerpt = status.error_lines.clone();
             if excerpt.is_empty() {
                 excerpt = hosting.log_tail(&server.id, 30).await;
@@ -126,14 +227,23 @@ async fn attempt_boot(hosting: &Hosting, pack: &Pack, revision: &Revision, serve
     let Some(answer) = answer else {
         return (broken("logged Done but never answered a server list ping".into(), hosting.log_tail(&server.id, 30).await), false);
     };
-    let verified = Verification {
-        status: VerificationStatus::Verified,
-        boot_seconds: status.boot_seconds,
-        reason: None,
-        log_excerpt: status.error_lines.iter().rev().take(10).rev().cloned().collect(),
-        loaded_mods: status.loaded_mods.clone(),
-        ping: Some(answer),
-        checked_at: now(),
-    };
+    let mut verified = verdict(VerificationStatus::Verified, None, status.error_lines.iter().rev().take(10).rev().cloned().collect(), server);
+    verified.boot_seconds = status.boot_seconds;
+    verified.loaded_mods = status.loaded_mods.clone();
+    verified.ping = Some(answer);
+    // the server stays up while the caller decides what is next; stop it now so its memory is free
+    let _ = hosting.stop(&server.id).await;
     (verified, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hints_only_ever_raise_memory() {
+        assert_eq!(larger_memory("3G", "6G"), "6G");
+        assert_eq!(larger_memory("8G", "4G"), "8G");
+        assert_eq!(larger_memory("3G", ""), "3G");
+    }
 }

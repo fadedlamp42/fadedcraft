@@ -24,6 +24,9 @@ pub struct Edit {
     /// project id -> version id to install, overriding the current pin (must fit the target)
     #[serde(default)]
     pub pin: HashMap<String, String>,
+    /// project ids to move to their newest compatible build, keeping every other pin
+    #[serde(default)]
+    pub unpin: Vec<String>,
     /// copy an earlier revision's lockfile verbatim
     pub restore_from: Option<i64>,
     pub message: Option<String>,
@@ -153,6 +156,9 @@ pub async fn propose<S: Source>(
         before.mods.iter().map(|m| (m.project_id.clone(), m.version_id.clone())).collect()
     };
     pins.extend(edit.pin.clone());
+    for project_id in &edit.unpin {
+        pins.remove(project_id);
+    }
     let resolution = resolve(source, &game_version, loader, &chosen, &pins).await?;
     let same_target = before.game_version == game_version && before.loader == loader;
     let loader_version = match (same_target && !edit.update_all, before.loader_version.clone()) {

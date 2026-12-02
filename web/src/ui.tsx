@@ -42,9 +42,20 @@ export function Card({ className, children, ...rest }: HTMLAttributes<HTMLDivEle
   )
 }
 
-export function Badge({ tone = 'neutral', children, className }: { tone?: 'neutral' | 'green' | 'amber' | 'red' | 'sky' | 'violet'; children: ReactNode; className?: string }) {
+export function Badge({
+  tone = 'neutral',
+  children,
+  className,
+  testId,
+}: {
+  tone?: 'neutral' | 'green' | 'amber' | 'red' | 'sky' | 'violet'
+  children: ReactNode
+  className?: string
+  testId?: string
+}) {
   return (
     <span
+      data-testid={testId}
       className={clsx(
         'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold tracking-wide',
         tone === 'neutral' && 'bg-ink-700 text-zinc-300',
@@ -100,11 +111,11 @@ const PHASE: Record<Phase, { tone: 'neutral' | 'green' | 'amber' | 'red' | 'sky'
   stopped: { tone: 'neutral', label: 'stopped' },
 }
 
-export function PhaseBadge({ phase }: { phase: Phase }) {
+export function PhaseBadge({ phase, testId }: { phase: Phase; testId?: string }) {
   const { tone, label } = PHASE[phase]
   const busy = phase === 'preparing' || phase === 'installing' || phase === 'starting'
   return (
-    <Badge tone={tone}>
+    <Badge tone={tone} testId={testId}>
       {busy ? <Loader2 className="size-3 animate-spin" /> : <span className={clsx('size-1.5 rounded-full', phase === 'ready' ? 'bg-grass-400 shadow-[0_0_8px] shadow-grass-400' : 'bg-current')} />}
       {label}
     </Badge>

@@ -65,7 +65,25 @@ The unit assumes the checkout lives at `~/code/fadedcraft`; edit its paths other
 | `FADEDCRAFT_PUBLIC_HOST` | `/etc/hostname` | the host shown in join addresses |
 | `FADEDCRAFT_SERVER_MEMORY` | `3G` | default jvm heap per server |
 | `FADEDCRAFT_CONTACT` | repo url | contact string in the Modrinth user agent (Modrinth asks for one) |
+| `FADEDCRAFT_PUBLIC_LABEL` | `Join address` | what the ui calls the public host's address ("Tailscale", "Internet") |
+| `FADEDCRAFT_LAN_ADDRESS_FILE` | unset | a file holding this machine's home-network address; when set, servers show a second join address (see "players on the home network") |
+| `FADEDCRAFT_BACKUP_REMOTE` | unset | rsync destination for world backups, e.g. `rack:backups/fadedcraft`; unset keeps backups on this machine only |
+| `FADEDCRAFT_BACKUPS_KEPT` | `12` | backups kept per server, locally and on the remote |
 | `RUST_LOG` | `fadedcraft=info` | log filter |
+
+## players on the home network (Windows + WSL2)
+
+WSL2 is behind its own NAT: a game port published inside WSL reaches Windows on `127.0.0.1` but not other machines. `deploy/windows-lan.ps1` forwards the game ports from the PC's home-network address to `127.0.0.1` (`netsh interface portproxy`), opens them in the firewall for the local subnet only, and writes the address to `C:\ProgramData\fadedcraft\lan-address`. Install it once from an elevated PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\windows-lan.ps1 -Install   # 25565-25584 by default; -FirstPort/-Count to change
+```
+
+It registers the scheduled task "fadedcraft LAN forward" (SYSTEM, at startup and every 30 minutes, so a new DHCP address is followed). Then point fadedcraft at the address file: `FADEDCRAFT_LAN_ADDRESS_FILE=/mnt/c/ProgramData/fadedcraft/lan-address` in `~/.config/fadedcraft.env`. Check from another machine with any server list ping to `<lan address>:25565`.
+
+## backups
+
+With `FADEDCRAFT_BACKUP_REMOTE` set, every backup is copied with `rsync -a --mkpath` (rsync 3.2.3+ on both ends) and the remote is trimmed to `FADEDCRAFT_BACKUPS_KEPT` per server over `ssh`. The user running fadedcraft needs non-interactive ssh to that host (`ssh -o BatchMode=yes <host> true` must succeed). Backups live in `$FADEDCRAFT_DATA/backups/<server>/<timestamp>_<reason>.tar.gz` and survive deleting the server.
 
 ## verify an install
 
@@ -83,7 +101,9 @@ The Playwright suite creates packs, boots them, hosts one, and proves a mismatch
 - `cd server && cargo run` with `FADEDCRAFT_WEB` unset serves only the api; `cd web && npm run dev` serves the ui on :5180 and proxies `/api` to :8425.
 - `cargo test`, `cargo clippy`, `npx tsc -b` must stay clean.
 - the layout: `server/src/resolve.rs` (compatibility resolution, tested against fixtures in `resolve_tests.rs`), `changes.rs` (edits to revisions, diffs), `monitor.rs` (log classifier: phases, fatal patterns), `ping.rs` (server list ping), `docker.rs` + `hosting.rs` (containers and their live state), `verify.rs` (boot a revision, record the verdict), `import.rs` (modrinth modpacks), `mrpack.rs` (export).
-- a new fatal log pattern goes in `FATAL_PATTERNS` in `monitor.rs` with a test using the real line.
+- more of the layout: `targets.rs` (which loader runs which versions, from each loader's metadata service), `properties.rs` (server.properties: lossless parse, schema, validation), `files.rs` (the config file editor's allowed places and parse checks), `lifecycle.rs` (console commands over rcon, announced countdowns), `backups.rs`, `diagnose.rs` + `diagnose_rules.rs` + `diagnose_mods.rs` (failure classes: pattern, plain explanation, fixes), `autofix.rs` (applying fixes; the supervisor that repairs and reboots hosted servers), `api_server_config.rs` (settings, files, backups routes).
+- a new fatal log pattern goes in `FATAL_PATTERNS` in `monitor.rs` with a test using the real line. a failure fadedcraft can explain or repair is a rule in `diagnose_rules.rs` (environment: memory, java, ports, downloads) or `diagnose_mods.rs` (a particular mod), with a test in `diagnose_tests.rs` using the line exactly as the loader prints it. fixes that change what the person chose (removing a mod, restoring a world) are never `automatic`.
+- fadedcraft owns `server.properties` (itzg gets `SKIP_SERVER_PROPERTIES=true`); `hosting::launch` writes the managed keys (port, rcon) before every start, and every start recreates the container, so a changed memory, java or port always applies.
 
 ## troubleshooting
 
@@ -91,4 +111,7 @@ The Playwright suite creates packs, boots them, hosts one, and proves a mismatch
 - **verification fails with a network error during install**: retried automatically (3 attempts); repeated failures mean Modrinth or a CDN is unreachable from the host.
 - **"the java version is too old"**: the image tag comes from `docker::java_tag`; a new Minecraft version needing newer Java means updating that table.
 - **a pack verifies but players cannot join from another machine**: the port is published on the host running fadedcraft; check its firewall, and on WSL see the Windows note above.
-- **CurseForge**: not supported yet. Its API needs an approved key, and some files are only downloadable by hand; Modrinth covers the rest.
+- **a server crashes and autofix does nothing**: the console says why (`[fadedcraft] autofix: ...`): it is off for that server, the failure is not one it recognizes, or it already made 5 repairs in a row. The server page shows the diagnosis and the manual fixes either way.
+- **console commands fail with "the server is not running"** or an rcon error: commands go through `rcon-cli` inside the container with the password fadedcraft wrote into server.properties; a server created before 0.2 gets one at the next fadedcraft start and needs one restart.
+- **backups stay local**: the backups tab shows the last copy's error; usually ssh to the remote prompts (fix the key) or rsync is older than 3.2.3 (`--mkpath`).
+- **CurseForge**: not supported yet. Its API needs an approved key (applied for), and some files are only downloadable by hand; Modrinth covers the rest.

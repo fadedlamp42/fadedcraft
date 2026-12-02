@@ -1,11 +1,19 @@
-// one server: live status, its console streamed over sse, and start/stop/delete
+// one server: live status and how to join, what is wrong (and the fixes), the
+// console, its settings and config files, and its world backups
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { Activity, Copy, Play, Square, Trash2, Users } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Copy, Trash2, Users } from 'lucide-react'
+import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, type Phase } from '../api'
+import ServerDiagnoses, { Repairs } from '../components/server/Diagnoses'
+import RestartControl, { ScheduledBanner } from '../components/server/RestartControl'
+import ServerBackups from '../components/server/ServerBackups'
+import ServerConsole from '../components/server/ServerConsole'
+import ServerFiles from '../components/server/ServerFiles'
+import ServerSettings from '../components/server/ServerSettings'
+import Term from '../components/Term'
 import { Badge, Button, Card, LoaderBadge, PhaseBadge, useToast } from '../ui'
 
 const STEPS: { phase: Phase; label: string }[] = [
@@ -15,65 +23,15 @@ const STEPS: { phase: Phase; label: string }[] = [
   { phase: 'ready', label: 'Online' },
 ]
 
-function lineClass(line: string) {
-  if (/ERROR|Exception|FATAL|crash/i.test(line)) return 'text-red-300'
-  if (/WARN/.test(line)) return 'text-amber-200/90'
-  if (/Done \(|joined the game/.test(line)) return 'text-grass-300'
-  if (line.startsWith('[init]') || line.startsWith('[fadedcraft]') || line.includes('mc-image-helper')) return 'text-sky-300/80'
-  return 'text-zinc-400'
-}
-
-function Console({ serverId }: { serverId: string }) {
-  const [lines, setLines] = useState<string[]>([])
-  const bottom = useRef<HTMLDivElement>(null)
-  const [follow, setFollow] = useState(true)
-  useEffect(() => {
-    let cancelled = false
-    api.logs(serverId).then((result) => !cancelled && setLines(result.lines))
-    const source = new EventSource(`/api/servers/${serverId}/logs/stream`)
-    source.onmessage = (event) => setLines((all) => [...all.slice(-2500), event.data])
-    return () => {
-      cancelled = true
-      source.close()
-    }
-  }, [serverId])
-  useEffect(() => {
-    if (follow) bottom.current?.scrollIntoView({ block: 'end' })
-  }, [lines, follow])
-  return (
-    <Card className="overflow-hidden">
-      <div className="flex items-center justify-between border-b border-ink-700 px-4 py-2 text-xs text-zinc-400">
-        <span className="flex items-center gap-2">
-          <Activity className="size-3.5 text-grass-400" /> console · {lines.length} lines
-        </span>
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={follow} onChange={(event) => setFollow(event.target.checked)} /> follow
-        </label>
-      </div>
-      <div data-testid="console" className="console scrollbar-thin h-[480px] overflow-auto bg-ink-950 px-4 py-3">
-        {lines.map((line, index) => (
-          <div key={index} className={clsx('whitespace-pre-wrap', lineClass(line))}>
-            {line}
-          </div>
-        ))}
-        <div ref={bottom} />
-      </div>
-    </Card>
-  )
-}
+const TABS = ['overview', 'console', 'settings', 'files', 'backups'] as const
 
 export default function ServerDetail() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const toast = useToast()
   const queryClient = useQueryClient()
+  const [tab, setTab] = useState<(typeof TABS)[number]>('overview')
   const described = useQuery({ queryKey: ['server', id], queryFn: () => api.server(id), refetchInterval: 2000 })
-  const refresh = () => {
-    queryClient.invalidateQueries({ queryKey: ['server', id] })
-    queryClient.invalidateQueries({ queryKey: ['servers'] })
-  }
-  const stop = useMutation({ mutationFn: () => api.stopServer(id), onSuccess: refresh })
-  const start = useMutation({ mutationFn: () => api.startServer(id), onSuccess: refresh })
   const remove = useMutation({
     mutationFn: () => api.deleteServer(id),
     onSuccess: () => {
@@ -81,9 +39,14 @@ export default function ServerDetail() {
       navigate('/servers')
     },
   })
-  if (described.isError) return <div className="text-zinc-400">This server no longer exists. <Link className="text-grass-300" to="/servers">Back to servers</Link></div>
+  if (described.isError)
+    return (
+      <div className="text-zinc-400">
+        This server no longer exists. <Link className="text-grass-300" to="/servers">Back to servers</Link>
+      </div>
+    )
   if (!described.data) return <div className="text-zinc-500">Loading…</div>
-  const { server, status, address } = described.data
+  const { server, status, addresses, diagnoses } = described.data
   const reached = STEPS.findIndex((step) => step.phase === status.phase)
   const running = !['stopped', 'crashed'].includes(status.phase)
   return (
@@ -92,7 +55,7 @@ export default function ServerDetail() {
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-3xl font-bold tracking-tight text-zinc-50">{server.name}</h1>
-            <PhaseBadge phase={status.phase} />
+            <PhaseBadge phase={status.phase} testId="phase" />
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <LoaderBadge loader={server.loader} version={server.game_version} />
@@ -102,81 +65,108 @@ export default function ServerDetail() {
               </Link>
             )}
             <Badge>{server.memory} memory</Badge>
+            {server.java_tag && <Badge>{server.java_tag}</Badge>}
+            {status.restart_needed && <Badge tone="amber">restart to apply saved changes</Badge>}
           </div>
         </div>
-        <div className="flex gap-2">
-          {running ? (
-            <Button data-testid="stop" busy={stop.isPending} onClick={() => stop.mutate()}>
-              <Square className="size-4" /> Stop
-            </Button>
-          ) : (
-            <Button data-testid="start" variant="primary" busy={start.isPending} onClick={() => start.mutate()}>
-              <Play className="size-4" /> Start
-            </Button>
-          )}
-          <Button variant="danger" busy={remove.isPending} onClick={() => confirm(`Delete ${server.name} and its world?`) && remove.mutate()}>
-            <Trash2 className="size-4" /> Delete
+        <div className="flex items-start gap-2">
+          <RestartControl described={described.data} />
+          <Button variant="danger" busy={remove.isPending} onClick={() => confirm(`Delete ${server.name} and its world? Its backups are kept.`) && remove.mutate()}>
+            <Trash2 className="size-4" />
           </Button>
         </div>
       </header>
 
-      <div className="grid gap-3 md:grid-cols-4">
-        <Card className="p-4 md:col-span-2">
-          <div className="text-xs text-zinc-500">Join address</div>
+      <ScheduledBanner described={described.data} />
+
+      <div className="flex gap-1 border-b border-ink-700">
+        {TABS.map((name) => (
           <button
-            className="mt-1 flex items-center gap-2 font-mono text-lg text-zinc-100 hover:text-grass-300"
-            onClick={() => {
-              navigator.clipboard?.writeText(address)
-              toast('neutral', `Copied ${address}`)
-            }}
+            key={name}
+            data-testid={`server-tab-${name}`}
+            onClick={() => setTab(name)}
+            className={clsx('-mb-px border-b-2 px-4 py-2 text-sm font-medium capitalize', tab === name ? 'border-grass-400 text-zinc-50' : 'border-transparent text-zinc-400 hover:text-zinc-200')}
           >
-            {address} <Copy className="size-4" />
+            {name}
+            {name === 'overview' && diagnoses.length > 0 && <span className="ml-1.5 inline-block size-2 rounded-full bg-red-400" />}
           </button>
-        </Card>
-        <Card className="p-4">
-          <div className="flex items-center gap-1 text-xs text-zinc-500">
-            <Users className="size-3.5" /> Players
-          </div>
-          <div className="mt-1 text-lg text-zinc-100" data-testid="players">
-            {status.ping ? `${status.ping.players_online} / ${status.ping.players_max}` : '–'}
-          </div>
-          {status.players.length > 0 && <div className="text-xs text-zinc-400">{status.players.join(', ')}</div>}
-        </Card>
-        <Card className="p-4">
-          <div className="text-xs text-zinc-500">Server list ping</div>
-          <div className="mt-1 text-lg text-zinc-100" data-testid="ping">
-            {status.ping ? `${status.ping.latency_ms} ms` : 'no answer'}
-          </div>
-          {status.ping && <div className="truncate text-xs text-zinc-400">{status.ping.motd}</div>}
-        </Card>
+        ))}
       </div>
 
-      <Card className="flex items-center gap-2 p-4">
-        {STEPS.map((step, index) => (
-          <div key={step.phase} className="flex flex-1 items-center gap-2">
-            <div
-              className={clsx(
-                'grid size-7 place-items-center rounded-full text-xs font-bold',
-                status.phase === 'crashed' && index === Math.max(reached, 0) ? 'bg-red-500 text-ink-950' : index <= reached ? 'bg-grass-500 text-ink-950' : 'bg-ink-700 text-zinc-400',
-              )}
-            >
-              {index + 1}
-            </div>
-            <span className={clsx('text-sm', index <= reached ? 'text-zinc-100' : 'text-zinc-500')}>{step.label}</span>
-            {index < STEPS.length - 1 && <div className={clsx('h-px flex-1', index < reached ? 'bg-grass-500' : 'bg-ink-600')} />}
+      {tab === 'overview' && (
+        <>
+          <div className="grid gap-3 md:grid-cols-4">
+            <Card className="p-4 md:col-span-2">
+              <div className="text-xs text-zinc-500">
+                <Term id="join_address">Join addresses</Term>
+              </div>
+              {addresses.map((entry) => (
+                <button
+                  key={entry.address}
+                  data-testid="join-address"
+                  className="mt-1 flex w-full items-center gap-2 text-left font-mono text-lg text-zinc-100 hover:text-grass-300"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(entry.address)
+                    toast('neutral', `Copied ${entry.address}`)
+                  }}
+                >
+                  {entry.address} <Copy className="size-4" />
+                  <span className="ml-auto font-sans text-xs text-zinc-500">{entry.label}</span>
+                </button>
+              ))}
+            </Card>
+            <Card className="p-4">
+              <div className="flex items-center gap-1 text-xs text-zinc-500">
+                <Users className="size-3.5" /> Players
+              </div>
+              <div className="mt-1 text-lg text-zinc-100" data-testid="players">
+                {status.ping ? `${status.ping.players_online} / ${status.ping.players_max}` : '–'}
+              </div>
+              {status.players.length > 0 && <div className="text-xs text-zinc-400">{status.players.join(', ')}</div>}
+            </Card>
+            <Card className="p-4">
+              <div className="text-xs text-zinc-500">Server list ping</div>
+              <div className="mt-1 text-lg text-zinc-100" data-testid="ping">
+                {status.ping ? `${status.ping.latency_ms} ms` : 'no answer'}
+              </div>
+              {status.ping && <div className="truncate text-xs text-zinc-400">{status.ping.motd}</div>}
+            </Card>
           </div>
-        ))}
-        {status.boot_seconds !== null && <Badge tone="green">Done in {status.boot_seconds.toFixed(2)}s</Badge>}
-      </Card>
 
-      {status.phase === 'crashed' && (
-        <Card className="border-red-500/30 p-4" data-testid="crash">
-          <div className="font-semibold text-red-300">{status.reason ?? 'The server stopped unexpectedly'}</div>
-          {status.error_lines.length > 0 && <pre className="console scrollbar-thin mt-2 max-h-48 overflow-auto text-red-200/80">{status.error_lines.join('\n')}</pre>}
-        </Card>
+          <Card className="flex items-center gap-2 p-4">
+            {STEPS.map((step, index) => (
+              <div key={step.phase} className="flex flex-1 items-center gap-2">
+                <div
+                  className={clsx(
+                    'grid size-7 place-items-center rounded-full text-xs font-bold',
+                    status.phase === 'crashed' && index === Math.max(reached, 0) ? 'bg-red-500 text-ink-950' : index <= reached ? 'bg-grass-500 text-ink-950' : 'bg-ink-700 text-zinc-400',
+                  )}
+                >
+                  {index + 1}
+                </div>
+                <span className={clsx('text-sm', index <= reached ? 'text-zinc-100' : 'text-zinc-500')}>{step.label}</span>
+                {index < STEPS.length - 1 && <div className={clsx('h-px flex-1', index < reached ? 'bg-grass-500' : 'bg-ink-600')} />}
+              </div>
+            ))}
+            {status.boot_seconds !== null && <Badge tone="green">Done in {status.boot_seconds.toFixed(2)}s</Badge>}
+          </Card>
+
+          <Repairs repairs={status.repairs} />
+          {status.phase === 'crashed' && diagnoses.length === 0 && (
+            <Card className="border-red-500/30 p-4" data-testid="crash">
+              <div className="font-semibold text-red-300">{status.reason ?? 'The server stopped unexpectedly'}</div>
+              <div className="mt-1 text-sm text-zinc-400">fadedcraft does not recognize this failure yet. The lines below are what the server said.</div>
+              {status.error_lines.length > 0 && <pre className="console scrollbar-thin mt-2 max-h-48 overflow-auto text-red-200/80">{status.error_lines.join('\n')}</pre>}
+            </Card>
+          )}
+          <ServerDiagnoses serverId={id} diagnoses={diagnoses} autofix={server.autofix} />
+          <ServerConsole serverId={id} running={running} />
+        </>
       )}
-
-      <Console serverId={id} />
+      {tab === 'console' && <ServerConsole serverId={id} running={running} />}
+      {tab === 'settings' && <ServerSettings serverId={id} />}
+      {tab === 'files' && <ServerFiles serverId={id} running={running} />}
+      {tab === 'backups' && <ServerBackups serverId={id} running={running} />}
     </div>
   )
 }

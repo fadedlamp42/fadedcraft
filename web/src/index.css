@@ -49,3 +49,53 @@ body {
 .scrollbar-thin::-webkit-scrollbar-thumb {
   @apply rounded-full bg-ink-600;
 }
+
+/* a mod's description, as its author wrote it on modrinth */
+.mod-body h1,
+.mod-body h2,
+.mod-body h3 {
+  @apply mt-6 mb-2 font-semibold text-zinc-50;
+}
+.mod-body h1 {
+  @apply text-xl;
+}
+.mod-body h2 {
+  @apply text-lg;
+}
+.mod-body p {
+  @apply my-3;
+}
+.mod-body a {
+  @apply text-grass-300 underline-offset-2 hover:underline;
+}
+.mod-body ul {
+  @apply my-3 list-disc pl-6;
+}
+.mod-body ol {
+  @apply my-3 list-decimal pl-6;
+}
+.mod-body img {
+  @apply my-2 inline-block h-auto max-w-full rounded-lg;
+}
+.mod-body code {
+  @apply rounded bg-ink-800 px-1 py-0.5 text-xs;
+}
+.mod-body pre {
+  @apply my-3 overflow-x-auto rounded-lg bg-ink-950 p-3;
+}
+.mod-body table {
+  @apply my-3 w-full border-collapse text-xs;
+}
+.mod-body th,
+.mod-body td {
+  @apply border border-ink-700 px-2 py-1;
+}
+.mod-body blockquote {
+  @apply my-3 border-l-2 border-grass-500/50 pl-3 text-zinc-400;
+}
+.mod-body center {
+  @apply block text-center;
+}
+.mod-body hr {
+  @apply my-4 border-ink-700;
+}
