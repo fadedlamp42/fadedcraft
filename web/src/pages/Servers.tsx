@@ -5,6 +5,7 @@ import { Copy, Plus, Server as ServerIcon, Users } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, SERVER_LOADERS, loaderLabel, type DescribedServer, type Loader } from '../api'
+import { presetSummary } from '../components/server/ServerPresets'
 import TargetPicker from '../components/TargetPicker'
 import { Badge, Button, Card, Empty, LoaderBadge, PhaseBadge, inputClass, selectClass, useToast } from '../ui'
 
@@ -19,12 +20,15 @@ function NewServer({ onDone }: { onDone: () => void }) {
   const [gameVersion, setGameVersion] = useState('1.21.1')
   const [loader, setLoader] = useState<Loader>('vanilla')
   const [memory, setMemory] = useState('3G')
+  const presets = useQuery({ queryKey: ['presets'], queryFn: api.presets })
+  const [presetId, setPresetId] = useState('')
+  const preset = presets.data?.find((candidate) => candidate.id === presetId)
   const selectedPack = packs.data?.find((pack) => pack.id === packId) ?? packs.data?.[0]
   const create = useMutation({
     mutationFn: () =>
       source === 'pack' && selectedPack
-        ? api.createServer({ name: name || selectedPack.name, pack_id: selectedPack.id, memory })
-        : api.createServer({ name: name || `${loaderLabel(loader)} ${gameVersion}`, game_version: gameVersion, loader, memory }),
+        ? api.createServer({ name: name || selectedPack.name, pack_id: selectedPack.id, memory, preset_id: preset?.id })
+        : api.createServer({ name: name || `${loaderLabel(loader)} ${gameVersion}`, game_version: gameVersion, loader, memory, preset_id: preset?.id }),
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['servers'] })
       onDone()
@@ -68,14 +72,31 @@ function NewServer({ onDone }: { onDone: () => void }) {
             />
           </div>
         )}
-        <select className={selectClass} value={memory} onChange={(event) => setMemory(event.target.value)}>
-          {['2G', '3G', '4G', '6G', '8G'].map((value) => (
-            <option key={value} value={value}>
-              {value} memory
-            </option>
-          ))}
-        </select>
+        {(presets.data?.length ?? 0) > 0 && (
+          <select data-testid="server-preset" className={selectClass} value={presetId} onChange={(event) => setPresetId(event.target.value)}>
+            <option value="">Default settings</option>
+            {presets.data?.map((candidate) => (
+              <option key={candidate.id} value={candidate.id}>
+                Preset: {candidate.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {!preset && (
+          <select className={selectClass} value={memory} onChange={(event) => setMemory(event.target.value)}>
+            {['2G', '3G', '4G', '6G', '8G'].map((value) => (
+              <option key={value} value={value}>
+                {value} memory
+              </option>
+            ))}
+          </select>
+        )}
       </div>
+      {preset && (
+        <div className="text-xs text-zinc-400" data-testid="server-preset-summary">
+          Starts with {presetSummary(preset)}
+        </div>
+      )}
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={onDone}>
           Cancel

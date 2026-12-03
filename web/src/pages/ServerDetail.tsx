@@ -11,7 +11,9 @@ import ServerDiagnoses, { Repairs } from '../components/server/Diagnoses'
 import RestartControl, { ScheduledBanner } from '../components/server/RestartControl'
 import ServerBackups from '../components/server/ServerBackups'
 import ServerConsole from '../components/server/ServerConsole'
+import ForkServer from '../components/server/ForkServer'
 import ServerFiles from '../components/server/ServerFiles'
+import ServerPresets from '../components/server/ServerPresets'
 import ServerSettings from '../components/server/ServerSettings'
 import SpawnControl from '../components/server/Spawn'
 import UpgradePanel from '../components/server/Upgrade'
@@ -165,6 +167,7 @@ export default function ServerDetail() {
           </Card>
 
           <UpgradePanel described={described.data} />
+          {!server.preview_of && <ForkServer server={server} />}
           <Repairs repairs={status.repairs} />
           {status.phase === 'crashed' && diagnoses.length === 0 && (
             <Card className="border-red-500/30 p-4" data-testid="crash">
@@ -178,7 +181,12 @@ export default function ServerDetail() {
         </>
       )}
       {tab === 'console' && <ServerConsole serverId={id} running={running} />}
-      {tab === 'settings' && <ServerSettings serverId={id} />}
+      {tab === 'settings' && (
+        <div className="flex flex-col gap-4">
+          <ServerSettings serverId={id} />
+          <ServerPresets serverId={id} serverName={server.name} running={running} />
+        </div>
+      )}
       {tab === 'files' && <ServerFiles serverId={id} running={running} />}
       {tab === 'backups' && <ServerBackups serverId={id} running={running} />}
     </div>

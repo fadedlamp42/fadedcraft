@@ -229,6 +229,20 @@ export interface ServerStatus {
   ready_after_seconds: number | null
 }
 
+/** a server's reusable setup: fadedcraft settings, chosen server.properties values, hand-edited config files */
+export interface Preset {
+  id: string
+  name: string
+  created_at: string
+  source_server: string | null
+  settings: { memory: string; java_tag: string | null; autofix: boolean; backup_interval_hours: number; sleep_after_minutes: number }
+  properties: [string, string][]
+  files: { path: string; content: string }[]
+}
+
+/** a fork either copies the original's world or lets minecraft make a new one */
+export type WorldChoice = 'copy' | 'fresh'
+
 export interface DescribedServer {
   server: Server
   status: ServerStatus
@@ -403,8 +417,14 @@ export const api = {
   mrpackUrl: (id: string, number: number) => `/api/packs/${id}/revisions/${number}/mrpack`,
   servers: () => request<DescribedServer[]>('/api/servers'),
   server: (id: string) => request<DescribedServer>(`/api/servers/${id}`),
-  createServer: (body: { name: string; pack_id?: string; revision?: number; game_version?: string; loader?: Loader; memory?: string }) =>
+  createServer: (body: { name: string; pack_id?: string; revision?: number; game_version?: string; loader?: Loader; memory?: string; preset_id?: string }) =>
     post<DescribedServer>('/api/servers', body),
+  presets: () => request<Preset[]>('/api/presets'),
+  savePreset: (name: string, serverId: string) => post<Preset>('/api/presets', { name, server_id: serverId }),
+  deletePreset: (id: string) => request<{ deleted: boolean }>(`/api/presets/${id}`, { method: 'DELETE' }),
+  applyPreset: (serverId: string, presetId: string) => post<DescribedServer>(`/api/servers/${serverId}/preset`, { preset_id: presetId }),
+  forkServer: (serverId: string, body: { name: string; pack_id?: string; revision?: number; world: WorldChoice }) =>
+    post<DescribedServer>(`/api/servers/${serverId}/fork`, body),
   stopServer: (id: string) => post(`/api/servers/${id}/stop`),
   startServer: (id: string) => post(`/api/servers/${id}/start`),
   deleteServer: (id: string) => request(`/api/servers/${id}`, { method: 'DELETE' }),

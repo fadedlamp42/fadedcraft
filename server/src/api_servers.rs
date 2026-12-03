@@ -52,7 +52,7 @@ pub fn addresses(state: &AppState, server: &Server) -> Vec<Value> {
     addresses
 }
 
-async fn describe(state: &AppState, server: &Server) -> Value {
+pub async fn describe(state: &AppState, server: &Server) -> Value {
     let diagnoses = if server.ephemeral { vec![] } else { diagnose_server(state, server).await };
     let addresses = addresses(state, server);
     json!({
@@ -80,6 +80,8 @@ struct NewServer {
     game_version: Option<String>,
     loader: Option<Loader>,
     memory: Option<String>,
+    /// start set up like a saved preset (its memory wins over `memory`)
+    preset_id: Option<String>,
 }
 
 async fn create_server(State(state): State<AppState>, Json(body): Json<NewServer>) -> AppResult<Json<Value>> {
@@ -113,7 +115,21 @@ async fn create_server(State(state): State<AppState>, Json(body): Json<NewServer
     server.java_tag = hints.java_tag;
     server.pack_id = pack.as_ref().map(|p| p.id.clone());
     server.revision = revision.as_ref().map(|r| r.number);
+    let preset = match &body.preset_id {
+        Some(preset_id) => Some(state.database.preset(preset_id)?.ok_or_else(|| AppError::NotFound(format!("no preset {preset_id}")))?),
+        None => None,
+    };
+    let written = match &preset {
+        Some(preset) => {
+            let directory = state.hosting.data_directory(&server.id);
+            crate::presets::apply(&preset.body, &mut server, &directory)?
+        }
+        None => vec![],
+    };
     state.database.insert_server(&server)?;
+    for (path, before, after) in &written {
+        state.database.record_config_edit(&server.id, path, before.as_deref(), after)?;
+    }
     if let (Some(pack), Some(revision)) = (&pack, &revision) {
         stage_pack(&state.hosting, &server, pack, revision)?;
     }

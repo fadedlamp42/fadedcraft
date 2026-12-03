@@ -85,6 +85,7 @@ fn migrate(connection: &Connection) -> rusqlite::Result<()> {
     }
     connection.execute_batch(ADDED_TABLES)?;
     connection.execute_batch(crate::bundles::TABLES)?;
+    connection.execute_batch(crate::db_presets::TABLES)?;
     connection.execute_batch(crate::fade::TABLES)
 }
 

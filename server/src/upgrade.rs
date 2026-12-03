@@ -109,7 +109,7 @@ pub async fn plan(state: &AppState, server: &Server, target: Option<i64>) -> App
 
 /// copy a server's worlds and settings into another server's directory,
 /// leaving out its mods (the new revision installs its own)
-fn copy_world_and_settings(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn copy_world_and_settings(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     let folders = crate::backups::world_folders(from);
     for folder in folders.iter().map(String::as_str).chain(crate::backups::SETTINGS_DIRECTORIES.iter().copied()) {

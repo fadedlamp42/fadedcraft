@@ -31,6 +31,10 @@ mod model;
 mod modrinth;
 mod monitor;
 mod mrpack;
+mod presets;
+mod db_presets;
+mod fork;
+mod api_presets;
 mod ping;
 mod properties;
 mod resolve;
@@ -121,6 +125,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(api_packs::routes())
         .merge(api_servers::routes())
         .merge(api_server_config::routes())
+        .merge(api_presets::routes())
         .merge(bundles::routes())
         .merge(summary::routes())
         .merge(fade::routes())
