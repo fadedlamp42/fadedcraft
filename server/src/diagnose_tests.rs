@@ -239,3 +239,18 @@ fn mods_are_found_by_id_slug_title_or_jar() {
     assert_eq!(find_mod(Some(&lockfile), "Iris Shaders").unwrap().slug, "iris");
     assert!(find_mod(Some(&lockfile), "xy").is_none());
 }
+
+#[test]
+fn a_skipped_optional_mixin_is_a_warning_and_a_crashing_one_stays_fatal() {
+    // the Aged r3 server ran fine with this line in its log
+    let skipped = "[10:36:48] [main/WARN]: Mixin apply for mod necronomicon failed necronomicon-common.mixins.json:item.AnimatedItemNameMixin from mod necronomicon -> net.minecraft.class_1799: org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException Critical injection failure";
+    let found = run(&[skipped], "3G", "java17", None);
+    assert_eq!(found[0].id, "mixin_skipped");
+    assert_eq!(found[0].severity, Severity::Warning);
+    assert!(found[0].fixes.iter().all(|fix| !fix.automatic));
+    // the Aged client crash: mixin aborted while loading a class
+    let crashed = ["Caused by: java.lang.RuntimeException: Mixin transformation of xaero.map.gui.GuiMap failed", "Caused by: org.spongepowered.asm.mixin.transformer.throwables.MixinTransformerError: An unexpected critical error was encountered"];
+    let found = run(&crashed, "3G", "java17", None);
+    assert_eq!(found[0].id, "mixin_failure");
+    assert_eq!(found[0].severity, Severity::Fatal);
+}

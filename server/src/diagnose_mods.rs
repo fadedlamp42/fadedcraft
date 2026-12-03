@@ -220,21 +220,39 @@ pub fn duplicate_mods(lines: &[String], context: &Context) -> Option<Diagnosis> 
     )
 }
 
+/// a mod's patch did not fit. fatal when mixin itself aborts (a transformer
+/// error crashes the game as the class loads). a `/WARN]` "Mixin apply for
+/// mod X failed" with no transformer error is an optional patch the mod
+/// marked non-required: it was skipped, the game kept going, and the r3 Aged
+/// server ran for hours with one (Necronomicon). that is a warning, and its
+/// fixes are offered, never applied automatically.
 pub fn mixin_failure(lines: &[String], context: &Context) -> Option<Diagnosis> {
     let evidence = matching(lines, &["Mixin apply for mod", "MixinApplyError", "InvalidInjectionException", "MixinTransformerError", "Mixin transformation of"]);
     if evidence.is_empty() {
         return None;
     }
+    let aborted = evidence.iter().any(|line| ["MixinTransformerError", "Mixin transformation of", "MixinApplyError"].iter().any(|marker| line.contains(marker)));
+    let only_skipped = !aborted && evidence.iter().any(|line| line.contains("Mixin apply for mod") && line.contains("/WARN]"));
     let suspects = mods_named_in(&evidence, context.lockfile);
     let fixes = suspects
         .iter()
         .flat_map(|entry| {
             [
-                fix(format!("Update {}", entry.title), FixAction::UpdateMod { project_id: entry.project_id.clone(), title: entry.title.clone() }, true),
+                fix(format!("Update {}", entry.title), FixAction::UpdateMod { project_id: entry.project_id.clone(), title: entry.title.clone() }, !only_skipped),
                 fix(format!("Remove {}", entry.title), FixAction::RemoveMod { project_id: entry.project_id.clone(), title: entry.title.clone() }, false),
             ]
         })
         .collect();
+    if only_skipped {
+        return Some(Diagnosis {
+            id: "mixin_skipped".into(),
+            severity: Severity::Warning,
+            title: "A mod skipped one of its optional patches".into(),
+            explanation: "Mods work by patching Minecraft's own code as it loads (these patches are called mixins). One patch did not fit, but the mod marked it optional, so it was skipped and the game kept running. Usually harmless: at most one small feature of that mod is missing. A newer build may fix it.".into(),
+            evidence,
+            fixes,
+        });
+    }
     diagnosis(
         "mixin_failure",
         "A mod could not patch Minecraft",

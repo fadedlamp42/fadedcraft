@@ -122,13 +122,29 @@ pub struct Proposal {
     pub message: String,
 }
 
-/// a mod the previous revision already pinned, that modrinth's version listing
-/// no longer offers for this exact target, keeps its pinned file. imported
-/// packs hit this all the time: the pack ships a file modrinth tags for
-/// another loader or game version (a quilt-tagged library in a fabric pack),
-/// and re-resolving would call the whole pack unresolvable. only on an
-/// unchanged target: a retarget really does need a compatible build.
+/// on an unchanged target, nothing the previous revision already shipped
+/// counts as a new problem. two cases, both common in imported packs:
+///
+/// - a mod it pinned that modrinth's listing no longer offers for this exact
+///   target (a quilt-tagged library in a fabric pack) keeps its pinned file.
+/// - a dependency modrinth declares for a mod whose pinned version did not
+///   change, that the previous revision never had (aged's Smooth Animated
+///   Doors and QSL, quilt-only), stays absent: the pack already ran without it.
+///
+/// a retarget really does need compatible builds, so this is never called for one.
 fn keep_pinned_files_modrinth_cannot_relist(before: &Lockfile, removed: &[String], resolution: &mut Resolution) {
+    let pinned_unchanged = |project_id: &str| {
+        let previous = before.mods.iter().find(|entry| entry.project_id == project_id);
+        let now = resolution.mods.iter().find(|entry| entry.project_id == project_id);
+        matches!((previous, now), (Some(previous), Some(now)) if previous.version_id == now.version_id)
+    };
+    let already_shipped_without = |missing: &crate::resolve::Unavailable| {
+        let never_had_it = !before.mods.iter().any(|entry| entry.project_id == missing.project_id);
+        never_had_it && missing.required_by.as_deref().is_some_and(pinned_unchanged)
+    };
+    let forgiven: Vec<String> =
+        resolution.unavailable.iter().filter(|missing| already_shipped_without(missing)).map(|missing| missing.project_id.clone()).collect();
+    resolution.unavailable.retain(|missing| !forgiven.contains(&missing.project_id));
     let (kept, still_unavailable): (Vec<_>, Vec<_>) = resolution.unavailable.drain(..).partition(|missing| {
         !removed.contains(&missing.project_id) && before.mods.iter().any(|entry| entry.project_id == missing.project_id)
     });
@@ -237,5 +253,19 @@ mod pinned_file_tests {
         // a mod the person removed stays gone, and one never pinned is still reported
         let still: Vec<&str> = resolution.unavailable.iter().map(|entry| entry.title.as_str()).collect();
         assert_eq!(still, vec!["doors", "brand-new"]);
+    }
+
+    #[test]
+    fn an_unmet_dependency_the_pack_always_shipped_without_does_not_block() {
+        let before = Lockfile { game_version: "1.20.1".into(), loader: Loader::Fabric, loader_version: None, mods: vec![pinned("doorsmod")], extra_files: vec![] };
+        let mut needs_qsl = missing("qsl");
+        needs_qsl.required_by = Some("id-doorsmod".into());
+        let mut needs_new = missing("newlib");
+        needs_new.required_by = Some("id-freshly-added".into());
+        let mut resolution = Resolution { mods: vec![pinned("doorsmod"), pinned("freshly-added")], unavailable: vec![needs_qsl, needs_new], conflicts: vec![] };
+        keep_pinned_files_modrinth_cannot_relist(&before, &[], &mut resolution);
+        // qsl was already missing under the same doorsmod version; newlib is a new problem
+        let still: Vec<&str> = resolution.unavailable.iter().map(|entry| entry.title.as_str()).collect();
+        assert_eq!(still, vec!["newlib"]);
     }
 }
