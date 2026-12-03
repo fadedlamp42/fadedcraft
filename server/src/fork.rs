@@ -36,6 +36,13 @@ pub struct ForkRequest {
     pub revision: Option<i64>,
     #[serde(default)]
     pub world: WorldChoice,
+    /// boot it right away (default); false leaves it stopped, to adjust before its first start
+    #[serde(default = "start_right_away")]
+    pub start: bool,
+}
+
+fn start_right_away() -> bool {
+    true
 }
 
 /// minecraft upgrades a world forward but refuses to open one saved by a newer version
@@ -104,6 +111,9 @@ pub async fn fork(state: &AppState, original: &Server, request: ForkRequest) -> 
         .hosting
         .note(&original.id, format!("[fadedcraft] forked as {} ({}) on {} r{} with {world}; this server is unchanged", forked.name, forked.id, pack.name, revision.number))
         .await;
+    if !request.start {
+        return Ok(forked);
+    }
     let background = state.clone();
     let launched = forked.clone();
     tokio::spawn(async move {
