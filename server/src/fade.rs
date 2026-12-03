@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS app_settings (
 
 const ENDPOINT: &str = "https://api.deepseek.com/chat/completions";
 const MAX_REPLY_TOKENS: u32 = 700;
-const MAX_TOOL_ROUNDS: usize = 5;
+const MAX_TOOL_ROUNDS: usize = 8;
 const HISTORY_MESSAGES: usize = 24;
 const MAX_MESSAGE_CHARACTERS: usize = 2000;
 
@@ -229,7 +229,8 @@ struct Reply {
     usage: (u64, u64, u64),
 }
 
-async fn complete(state: &AppState, messages: &[Value]) -> anyhow::Result<Reply> {
+/// `last_round`: tools stay described but may not be called, so he has to answer with what he found
+async fn complete(state: &AppState, messages: &[Value], last_round: bool) -> anyhow::Result<Reply> {
     let key = state.config.ai_key.as_deref().ok_or_else(|| anyhow::anyhow!("no ai key configured"))?;
     let body = json!({
         "model": state.config.ai_model,
@@ -237,6 +238,7 @@ async fn complete(state: &AppState, messages: &[Value]) -> anyhow::Result<Reply>
         "max_tokens": MAX_REPLY_TOKENS,
         "messages": messages,
         "tools": crate::fade_tools::definitions(),
+        "tool_choice": if last_round { "none" } else { "auto" },
     });
     let response = state.http.post(ENDPOINT).bearer_auth(key).json(&body).timeout(std::time::Duration::from_secs(60)).send().await?;
     let status = response.status();
@@ -290,7 +292,7 @@ pub async fn chat(state: &AppState, conversation_id: &str, text: &str, page: Opt
     }
     log(state, conversation_id, &Logged { role: "user".into(), content: text.clone(), ..Default::default() });
     let context = format!("{}\n\nThe person is looking at {} in the app.", instructions(), page.unwrap_or("the home page"));
-    for _ in 0..MAX_TOOL_ROUNDS {
+    for round in 0..MAX_TOOL_ROUNDS {
         if spent_today(state) >= state.config.ai_daily_cap_usd {
             turn.mood = "tired".into();
             turn.reply = TIRED.into();
@@ -298,7 +300,7 @@ pub async fn chat(state: &AppState, conversation_id: &str, text: &str, page: Opt
         }
         let mut messages = vec![json!({ "role": "system", "content": context })];
         messages.extend(history(state, conversation_id, HISTORY_MESSAGES));
-        let reply = match complete(state, &messages).await {
+        let reply = match complete(state, &messages, round + 1 == MAX_TOOL_ROUNDS).await {
             Ok(reply) => reply,
             Err(error) => {
                 log(state, conversation_id, &Logged { role: "assistant".into(), error: Some(error.to_string()), ..Default::default() });
