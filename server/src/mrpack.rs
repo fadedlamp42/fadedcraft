@@ -11,19 +11,17 @@ use zip::write::SimpleFileOptions;
 use crate::model::{Lockfile, Pack};
 
 pub fn index(pack: &Pack, revision: i64, lockfile: &Lockfile) -> Value {
-    let files: Vec<Value> = lockfile
-        .mods
-        .iter()
-        .map(|entry| {
-            json!({
-                "path": format!("mods/{}", entry.file_name),
-                "hashes": { "sha1": entry.sha1, "sha512": entry.sha512 },
-                "env": { "client": entry.client_side.mrpack_env(), "server": entry.server_side.mrpack_env() },
-                "downloads": [entry.url],
-                "fileSize": entry.size,
-            })
+    let managed_mods = lockfile.mods.iter().map(|entry| {
+        json!({
+            "path": format!("mods/{}", entry.file_name),
+            "hashes": { "sha1": entry.sha1, "sha512": entry.sha512 },
+            "env": { "client": entry.client_side.mrpack_env(), "server": entry.server_side.mrpack_env() },
+            "downloads": [entry.url],
+            "fileSize": entry.size,
         })
-        .collect();
+    });
+    // entries carried verbatim from an imported .mrpack (resource packs, unidentified jars)
+    let files: Vec<Value> = managed_mods.chain(lockfile.extra_files.iter().cloned()).collect();
     let mut dependencies = Map::new();
     dependencies.insert("minecraft".into(), Value::String(lockfile.game_version.clone()));
     if let (Some(key), Some(version)) = (lockfile.loader.mrpack_dependency(), lockfile.loader_version.as_ref()) {
@@ -100,6 +98,7 @@ mod tests {
                 server_side: SideSupport::Unsupported,
                 required_by: None,
             }],
+            extra_files: vec![],
         };
         (pack, lockfile)
     }
@@ -112,6 +111,23 @@ mod tests {
         assert_eq!(value["dependencies"]["fabric-loader"], "0.16.9");
         assert_eq!(value["files"][0]["env"]["server"], "unsupported");
         assert_eq!(value["files"][0]["path"], "mods/sodium.jar");
+    }
+
+    #[test]
+    fn imported_entries_fadedcraft_does_not_manage_come_back_out_verbatim() {
+        let (pack, mut lockfile) = sample();
+        let shader = serde_json::json!({
+            "path": "shaderpacks/photon_v1.3b.zip",
+            "hashes": { "sha1": "a", "sha512": "b" },
+            "env": { "client": "required", "server": "unsupported" },
+            "downloads": ["https://cdn.modrinth.com/photon.zip"],
+            "fileSize": 7,
+            "someFieldWeDoNotKnow": true,
+        });
+        lockfile.extra_files = vec![shader.clone()];
+        let value = index(&pack, 2, &lockfile);
+        assert_eq!(value["files"].as_array().unwrap().len(), 2);
+        assert_eq!(value["files"][1], shader);
     }
 
     #[test]

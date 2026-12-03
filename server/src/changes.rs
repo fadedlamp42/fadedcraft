@@ -130,7 +130,7 @@ pub async fn propose<S: Source>(
     edit: &Edit,
     restore: Option<Lockfile>,
 ) -> AppResult<Proposal> {
-    let empty = Lockfile { game_version: String::new(), loader: Loader::Fabric, loader_version: None, mods: vec![] };
+    let empty = Lockfile { game_version: String::new(), loader: Loader::Fabric, loader_version: None, mods: vec![], extra_files: vec![] };
     let before = base.cloned().unwrap_or(empty);
     if let Some(restored) = restore {
         let diff = diff(&before, &restored);
@@ -168,7 +168,8 @@ pub async fn propose<S: Source>(
     if loader.mrpack_dependency().is_some() && loader_version.is_none() {
         return Err(AppError::BadRequest(format!("{loader:?} has no build for minecraft {game_version}")));
     }
-    let lockfile = Lockfile { game_version, loader, loader_version, mods: resolution.mods.clone() };
+    // entries fadedcraft does not manage ride along unchanged through every edit
+    let lockfile = Lockfile { game_version, loader, loader_version, mods: resolution.mods.clone(), extra_files: before.extra_files.clone() };
     let diff = diff(&before, &lockfile);
     let message = edit.message.clone().filter(|m| !m.trim().is_empty()).unwrap_or_else(|| diff.summary());
     Ok(Proposal { lockfile, resolution, diff, message })

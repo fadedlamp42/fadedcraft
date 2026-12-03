@@ -1,11 +1,12 @@
-//! importing an existing modrinth modpack as revision r1 of a new pack.
+//! importing a modpack as revision r1 of a new pack: from modrinth by
+//! project, or from an .mrpack file someone already has.
 //!
 //! an .mrpack lists files by hash; every file modrinth knows by its sha1
 //! becomes a pinned PackMod (so retargeting, updating and diffing work on
-//! it like on any hand-built pack). files modrinth does not host, and the
-//! pack's `overrides/` (configs, kubejs scripts, resource packs) cannot be
-//! re-resolved; they are counted and named in the import report rather than
-//! silently dropped.
+//! it like on any hand-built pack). files modrinth does not host, the other
+//! index entries, and the pack's `overrides/` (configs, kubejs scripts,
+//! resource packs) cannot be re-resolved, so they are carried verbatim into
+//! every export and named in the import report.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read};
@@ -23,12 +24,12 @@ pub struct ImportReport {
     pub description: String,
     pub source_version: String,
     pub lockfile: Lockfile,
-    /// mrpack entries modrinth could not identify by hash
+    /// mod entries modrinth could not identify by hash; kept verbatim, not editable
     pub unmatched_files: Vec<String>,
-    /// how many files the pack ships in overrides/ (not carried over)
+    /// how many files the pack ships in overrides/ (all carried into every export)
     pub override_files: usize,
-    /// entries outside mods/ (resource packs, shaders) that were left out
-    pub skipped_non_mods: Vec<String>,
+    /// entries outside mods/ (resource packs, shaders, datapacks), kept verbatim
+    pub kept_non_mods: Vec<String>,
     /// overrides/, client-overrides/ and server-overrides/ re-zipped, carried into every export
     #[serde(skip)]
     pub overrides_zip: Option<Vec<u8>>,
@@ -86,14 +87,26 @@ pub async fn import(modrinth: &Modrinth, project: &str, version_id: Option<&str>
     .ok_or_else(|| AppError::NotFound("no such modpack version".into()))?;
     let file = version.primary_file().ok_or_else(|| AppError::Upstream("modpack version has no file".into()))?;
     let bytes = modrinth.download(&file.url).await?;
+    let mut report = from_mrpack(modrinth, bytes).await?;
+    // the project page knows the pack better than its own index does
+    report.name = pack_project.title;
+    report.description = pack_project.description;
+    report.source_version = version.version_number;
+    Ok(report)
+}
 
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|error| AppError::BadRequest(format!("not a zip: {error}")))?;
+/// read an .mrpack someone already has (an upload, or one downloaded above).
+/// mod entries modrinth knows by sha1 become pinned PackMods; every other
+/// index entry is kept verbatim in `extra_files`, and overrides/ is kept
+/// whole, so exporting the result gives back everything that came in.
+pub async fn from_mrpack(modrinth: &Modrinth, bytes: Vec<u8>) -> AppResult<ImportReport> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|error| AppError::BadRequest(format!("not an .mrpack (not a zip): {error}")))?;
     let override_files = archive.file_names().filter(|name| name.contains("overrides/") && !name.ends_with('/')).count();
     let overrides_zip = extract_overrides(&mut archive)?;
     let mut index_text = String::new();
     archive
         .by_name("modrinth.index.json")
-        .map_err(|_| AppError::BadRequest("no modrinth.index.json in the pack".into()))?
+        .map_err(|_| AppError::BadRequest("not an .mrpack: no modrinth.index.json inside".into()))?
         .read_to_string(&mut index_text)
         .map_err(|error| AppError::Internal(error.into()))?;
     let index: Value = serde_json::from_str(&index_text).map_err(|error| AppError::BadRequest(error.to_string()))?;
@@ -113,12 +126,14 @@ pub async fn import(modrinth: &Modrinth, project: &str, version_id: Option<&str>
 
     let mut mods = Vec::new();
     let mut unmatched_files = Vec::new();
+    let mut extra_files: Vec<Value> = other_entries.iter().map(|entry| (*entry).clone()).collect();
     for entry in &mod_entries {
         let path = entry["path"].as_str().unwrap_or_default().to_string();
         let sha1 = entry["hashes"]["sha1"].as_str().unwrap_or_default();
         let matched = by_hash.get(sha1).and_then(|v| projects.get(&v.project_id).map(|p| (v, p)));
         let Some((matched_version, matched_project)) = matched else {
             unmatched_files.push(path);
+            extra_files.push((*entry).clone());
             continue;
         };
         // the pack's own env wins over the project's declared sides
@@ -144,13 +159,13 @@ pub async fn import(modrinth: &Modrinth, project: &str, version_id: Option<&str>
     }
     mods.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
     Ok(ImportReport {
-        name: pack_project.title,
-        description: pack_project.description,
-        source_version: version.version_number,
-        lockfile: Lockfile { game_version, loader, loader_version, mods },
+        name: index["name"].as_str().unwrap_or("Imported pack").to_string(),
+        description: index["summary"].as_str().unwrap_or_default().to_string(),
+        source_version: index["versionId"].as_str().unwrap_or_default().to_string(),
+        lockfile: Lockfile { game_version, loader, loader_version, mods, extra_files },
         unmatched_files,
         override_files,
-        skipped_non_mods: other_entries.iter().filter_map(|e| e["path"].as_str().map(String::from)).collect(),
+        kept_non_mods: other_entries.iter().filter_map(|e| e["path"].as_str().map(String::from)).collect(),
         overrides_zip,
     })
 }

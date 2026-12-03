@@ -35,6 +35,7 @@ fn pack() -> Lockfile {
             entry("better-ping-display", "Better Ping Display", "BetterPingDisplay-Fabric-1.21-1.1.1.jar"),
             entry("iris", "Iris Shaders", "iris-fabric-1.8.1+mc1.21.1.jar"),
         ],
+        extra_files: vec![],
     }
 }
 

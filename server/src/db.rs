@@ -276,7 +276,7 @@ mod tests {
     use crate::model::Loader;
 
     fn lockfile(game_version: &str) -> Lockfile {
-        Lockfile { game_version: game_version.into(), loader: Loader::Fabric, loader_version: Some("0.16".into()), mods: vec![] }
+        Lockfile { game_version: game_version.into(), loader: Loader::Fabric, loader_version: Some("0.16".into()), mods: vec![], extra_files: vec![] }
     }
 
     #[test]

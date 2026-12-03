@@ -1,6 +1,7 @@
 //! http routes for mods and packs.
 
-use axum::extract::{Path, Query, State};
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::header;
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
@@ -15,6 +16,9 @@ use crate::modrinth::SearchQuery;
 use crate::state::AppState;
 use crate::{import, mrpack, verify};
 
+/// big modpacks ship hundreds of megabytes of overrides; axum's default 2 MB would refuse them
+const MRPACK_UPLOAD_LIMIT: usize = 512 * 1024 * 1024;
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/meta/game-versions", get(game_versions))
@@ -27,6 +31,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/mods/{id}/fit", get(project_fit))
         .route("/api/packs", get(list_packs).post(create_pack))
         .route("/api/packs/import", post(import_pack))
+        .route("/api/packs/import-file", post(import_file).layer(DefaultBodyLimit::max(MRPACK_UPLOAD_LIMIT)))
         .route("/api/packs/{id}", get(get_pack).delete(delete_pack))
         .route("/api/packs/{id}/preview", post(preview))
         .route("/api/packs/{id}/revisions", post(commit))
@@ -334,13 +339,32 @@ struct ImportBody {
 
 async fn import_pack(State(state): State<AppState>, Json(body): Json<ImportBody>) -> AppResult<Json<Value>> {
     let report = import::import(&state.modrinth, &body.project, body.version_id.as_deref()).await?;
+    let message = format!("import {} {} from modrinth", report.name, report.source_version);
+    create_from_import(&state, report, body.name, message)
+}
+
+#[derive(Deserialize)]
+struct ImportFileQuery {
+    /// the uploaded file's name, for the revision message
+    file_name: Option<String>,
+    name: Option<String>,
+}
+
+/// an .mrpack dropped onto the packs page: the raw file is the body
+async fn import_file(State(state): State<AppState>, Query(query): Query<ImportFileQuery>, bytes: Bytes) -> AppResult<Json<Value>> {
+    let report = import::from_mrpack(&state.modrinth, bytes.to_vec()).await?;
+    let source = query.file_name.unwrap_or_else(|| format!("{} {}", report.name, report.source_version));
+    let message = format!("import {source}");
+    create_from_import(&state, report, query.name, message)
+}
+
+fn create_from_import(state: &AppState, report: import::ImportReport, name: Option<String>, message: String) -> AppResult<Json<Value>> {
     let id = uuid::Uuid::new_v4().simple().to_string()[..10].to_string();
-    let name = body.name.filter(|name| !name.trim().is_empty()).unwrap_or_else(|| report.name.clone());
+    let name = name.filter(|name| !name.trim().is_empty()).unwrap_or_else(|| report.name.clone());
     state.database.create_pack(&id, &name, &report.description)?;
     if let Some(zip) = &report.overrides_zip {
         state.database.set_overrides(&id, zip)?;
     }
-    let message = format!("import {} {} from modrinth", report.name, report.source_version);
     let number = state.database.append_revision(&id, &message, &report.lockfile)?;
     Ok(Json(json!({ "id": id, "revision": number, "report": report })))
 }

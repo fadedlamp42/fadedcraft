@@ -147,6 +147,7 @@ mod tests {
             loader: Loader::Fabric,
             loader_version: None,
             mods: vec![chosen("tan", "Tough As Nails"), chosen("ice", "Ice and Fire"), chosen("sodium", "Sodium"), chosen("balm", "Balm"), chosen("odd", "Odd")],
+            extra_files: vec![],
         };
         let projects = vec![
             project("tan", "Adds thirst and temperature to survival", &["game-mechanics"]),

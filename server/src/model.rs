@@ -125,6 +125,12 @@ pub struct Lockfile {
     pub loader: Loader,
     pub loader_version: Option<String>,
     pub mods: Vec<PackMod>,
+    /// .mrpack index entries fadedcraft does not manage, kept verbatim so a
+    /// round trip loses nothing: resource packs, shaders, datapacks, and mod
+    /// jars modrinth cannot identify by hash (hosted elsewhere, e.g. curseforge).
+    /// raw json on purpose, so fields this code does not know survive too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_files: Vec<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

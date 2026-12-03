@@ -52,6 +52,8 @@ export interface Lockfile {
   loader: Loader
   loader_version: string | null
   mods: PackMod[]
+  /** .mrpack entries carried verbatim from an import (resource packs, unidentified jars) */
+  extra_files?: unknown[]
 }
 
 export interface PingResult {
@@ -342,6 +344,18 @@ export interface Fit {
   changes_others?: { project_id: string; title: string; from: string; to: string }[]
 }
 
+/** what an .mrpack import kept, so the person sees nothing went missing */
+export interface MrpackImportReport {
+  name: string
+  source_version: string
+  /** mod jars modrinth could not identify; kept as-is but not editable */
+  unmatched_files: string[]
+  override_files: number
+  /** resource packs, shaders and datapacks, kept as-is */
+  kept_non_mods: string[]
+  lockfile: Lockfile
+}
+
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
@@ -372,6 +386,13 @@ export const api = {
       '/api/packs/import',
       { project },
     ),
+  /** upload an .mrpack file as a brand-new pack (r1), its overrides and resource packs kept */
+  importFile: (file: File) =>
+    request<{ id: string; revision: number; report: MrpackImportReport }>(`/api/packs/import-file?file_name=${encodeURIComponent(file.name)}`, {
+      method: 'POST',
+      body: file,
+      headers: { 'content-type': 'application/octet-stream' },
+    }),
   deletePack: (id: string) => request<{ deleted: boolean }>(`/api/packs/${id}`, { method: 'DELETE' }),
   preview: (id: string, edit: Edit) => post<Proposal>(`/api/packs/${id}/preview`, edit),
   commit: (id: string, edit: Edit) =>
