@@ -101,6 +101,7 @@ pub async fn fork(state: &AppState, original: &Server, request: ForkRequest) -> 
         copied.map_err(|error| AppError::Internal(error.into()))?.map_err(|error| AppError::Internal(error.into()))?;
     }
     let written = presets::apply(&preset, &mut forked, &forked_directory)?;
+    rename_generated_motd(&forked_directory, &original.name, &forked.name)?;
     state.database.insert_server(&forked)?;
     for (path, before, after) in &written {
         state.database.record_config_edit(&forked.id, path, before.as_deref(), after)?;
@@ -112,6 +113,7 @@ pub async fn fork(state: &AppState, original: &Server, request: ForkRequest) -> 
         .note(&original.id, format!("[fadedcraft] forked as {} ({}) on {} r{} with {world}; this server is unchanged", forked.name, forked.id, pack.name, revision.number))
         .await;
     if !request.start {
+        state.hosting.set_phase(&forked.id, Phase::Stopped).await;
         return Ok(forked);
     }
     let background = state.clone();
@@ -124,6 +126,20 @@ pub async fn fork(state: &AppState, original: &Server, request: ForkRequest) -> 
     Ok(forked)
 }
 
+/// a copied server.properties carries the original's generated motd
+/// ("Aged r3 (fadedcraft)"), which would list the fork under the old name.
+/// a motd someone wrote is theirs and stays.
+fn rename_generated_motd(directory: &std::path::Path, original_name: &str, forked_name: &str) -> AppResult<()> {
+    let path = directory.join("server.properties");
+    let Ok(text) = std::fs::read_to_string(&path) else { return Ok(()) };
+    let mut file = crate::properties::PropertiesFile::parse(&text);
+    if file.get("motd").as_deref() == Some(presets::generated_motd(original_name).as_str()) {
+        file.set("motd", &presets::generated_motd(forked_name));
+        std::fs::write(&path, file.render()).map_err(|error| AppError::Internal(error.into()))?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,5 +150,18 @@ mod tests {
         assert!(!is_older_version("1.21.1", "1.20.1"));
         assert!(!is_older_version("1.20.1", "1.20.1"));
         assert!(is_older_version("1.20", "1.20.1"));
+    }
+
+    #[test]
+    fn a_generated_motd_follows_the_fork_and_a_written_one_stays() {
+        let directory = std::env::temp_dir().join(format!("fadedcraft-fork-motd-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("server.properties"), "motd=Aged r3 (fadedcraft)\nmax-players=2\n").unwrap();
+        rename_generated_motd(&directory, "Aged r3", "Aged r4").unwrap();
+        assert!(std::fs::read_to_string(directory.join("server.properties")).unwrap().contains("motd=Aged r4 (fadedcraft)"));
+        std::fs::write(directory.join("server.properties"), "motd=Our world\n").unwrap();
+        rename_generated_motd(&directory, "Aged r3", "Aged r4").unwrap();
+        assert!(std::fs::read_to_string(directory.join("server.properties")).unwrap().contains("motd=Our world"));
+        let _ = std::fs::remove_dir_all(&directory);
     }
 }
