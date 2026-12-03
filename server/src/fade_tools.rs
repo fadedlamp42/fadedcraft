@@ -42,6 +42,7 @@ pub fn definitions() -> Value {
     let mut all = base_definitions();
     if let Value::Array(tools) = &mut all {
         tools.extend(crate::fade_flow::definitions());
+        tools.extend(crate::fade_servers::definitions());
     }
     all
 }
@@ -54,8 +55,11 @@ fn base_definitions() -> Value {
         tool("get_pack", "One pack's mods (titles and modrinth ids) and its newest revision's boot verdict.", json!({ "pack_id": id("pack id from list_packs") }), &["pack_id"]),
         tool("pack_summary", "What a pack changes, grouped by topic (survival, creatures, world, tech, magic...), and which mods change the rules for players (health, hunger, thirst).", json!({ "pack_id": id("pack id") }), &["pack_id"]),
         tool("search_mods", "Search Modrinth for mods. With pack_id, only mods that fit that pack's version and loader.", json!({ "query": id("what to look for"), "pack_id": id("optional pack id to filter by") }), &["query"]),
-        tool("propose_pack_change", "Propose adding and/or removing mods in a pack. Nothing changes until the person taps Apply. Use modrinth project ids or slugs from search_mods / get_pack.",
-            json!({ "pack_id": id("pack id"), "add": ids("projects to add"), "remove": ids("project ids to remove"), "reason": id("one short sentence the person will read") }), &["pack_id", "reason"]),
+        tool("propose_pack_change", "Propose a new revision of a pack: add and/or remove mods, move every mod to its newest fitting build (update_all), or change the pack's Minecraft version or loader (mods with no file for it are listed as left out). Servers stay on their revision until moved. Nothing changes until the person taps Apply.",
+            json!({ "pack_id": id("pack id"), "add": ids("projects to add"), "remove": ids("project ids to remove"),
+                "game_version": id("optional: change the pack to this Minecraft version"), "loader": id("optional: change the loader (fabric, neoforge, forge, quilt)"),
+                "update_all": { "type": "boolean", "description": "move every mod to its newest build that fits" },
+                "reason": id("one short sentence the person will read") }), &["pack_id", "reason"]),
         tool("list_bundles", "Every bundle (reusable set of mods): name, its mods, and which packs use it.", json!({}), &[]),
         tool("propose_bundle_change", "Propose a new bundle (leave bundle_id empty and give a name) or changes to an existing one (add/remove mods, rename). Nothing changes until the person taps Apply.",
             json!({ "bundle_id": id("existing bundle id from list_bundles, or empty for a new bundle"), "name": id("name for a new bundle, or a new name"), "description": id("optional one line"),
@@ -67,7 +71,6 @@ Only navigation: it can open and close things but never save, delete, start or s
                 "click": id("a target, e.g. tab-summary, server-tab-console, drawer-close, open-<slug>"),
                 "type_into": id("a search box target: search or bundle-search"), "text": id("what to type"),
                 "say": id("a few words shown in his speech bubble") } } } }), &["steps"]),
-        tool("list_servers", "Every hosted server: id, name, state (online, crashed...), players online, which pack revision it runs.", json!({}), &[]),
         tool("explain_server", "Why a server is not running: fadedcraft's diagnoses in plain words, with the fixes it knows.", json!({ "server_id": id("server id") }), &["server_id"]),
         tool("propose_server_settings", "Propose server.properties changes (difficulty, pvp, gamemode, max-players, view-distance, spawn-protection, motd, hardcore...). Nothing changes until the person taps Apply.",
             json!({ "server_id": id("server id"), "settings": { "type": "object", "additionalProperties": { "type": "string" }, "description": "property name to new value" }, "reason": id("one short sentence the person will read") }), &["server_id", "settings", "reason"]),
@@ -92,6 +95,10 @@ struct PackChangeArgs {
     add: Vec<String>,
     #[serde(default)]
     remove: Vec<String>,
+    game_version: Option<String>,
+    loader: Option<crate::model::Loader>,
+    #[serde(default)]
+    update_all: bool,
     reason: String,
 }
 
@@ -160,6 +167,9 @@ fn parse<T: for<'a> Deserialize<'a>>(arguments: &str) -> Result<T, Outcome> {
 }
 
 pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
+    if crate::fade_servers::handles(name) {
+        return crate::fade_servers::run(state, name, arguments).await;
+    }
     if crate::fade_flow::handles(name) {
         return crate::fade_flow::run(state, name, arguments).await;
     }
@@ -181,7 +191,6 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
             Ok(args) => propose_pack_change(state, args).await,
             Err(outcome) => Err(outcome),
         },
-        "list_servers" => list_servers(state).await,
         "list_bundles" => list_bundles(state),
         "propose_bundle_change" => match parse::<BundleChangeArgs>(arguments) {
             Ok(args) => propose_bundle_change(state, args).await,
@@ -256,8 +265,9 @@ async fn search_mods(state: &AppState, args: SearchArgs) -> Result<Outcome, Outc
 }
 
 async fn propose_pack_change(state: &AppState, args: PackChangeArgs) -> Result<Outcome, Outcome> {
-    if args.add.is_empty() && args.remove.is_empty() {
-        return Err(refused("a proposal needs at least one mod to add or remove"));
+    let retarget = args.game_version.is_some() || args.loader.is_some();
+    if args.add.is_empty() && args.remove.is_empty() && !retarget && !args.update_all {
+        return Err(refused("a proposal needs a mod to add or remove, a version change, or update_all"));
     }
     if args.add.len() + args.remove.len() > MAX_MODS_PER_PROPOSAL {
         return Err(refused(format!("at most {MAX_MODS_PER_PROPOSAL} mods per proposal; split it up")));
@@ -267,12 +277,29 @@ async fn propose_pack_change(state: &AppState, args: PackChangeArgs) -> Result<O
     if let Some(stranger) = args.remove.iter().find(|id| !in_pack.contains(&id.as_str())) {
         return Err(refused(format!("{stranger} is not in this pack; use the ids from get_pack")));
     }
-    let edit = Edit { add: args.add.clone(), remove: args.remove.clone(), message: Some(format!("Fade: {}", args.reason.chars().take(120).collect::<String>())), ..Default::default() };
+    let mut edit = Edit {
+        add: args.add.clone(),
+        remove: args.remove.clone(),
+        game_version: args.game_version.clone(),
+        loader: args.loader,
+        update_all: args.update_all,
+        message: Some(format!("Fade: {}", args.reason.chars().take(120).collect::<String>())),
+        ..Default::default()
+    };
+    crate::api_packs::check_target(state, &args.pack_id, &edit).await.map_err(|error| refused(error.to_string()))?;
     let proposal = crate::api_packs::proposal_for(state, &args.pack_id, &edit).await.map_err(|error| refused(error.to_string()))?;
+    // changing the version or updating everything may strand a few mods; they are named, never hidden
+    let left_out: Vec<String> = if retarget || args.update_all {
+        proposal.resolution.unavailable.iter().map(|missing| format!("{} ({})", missing.title, missing.reason)).collect()
+    } else {
+        vec![]
+    };
+    edit.allow_partial = !left_out.is_empty();
     let problems: Vec<String> = proposal
         .resolution
         .unavailable
         .iter()
+        .filter(|_| left_out.is_empty())
         .map(|missing| format!("{} cannot be added: {}", missing.title, missing.reason))
         .chain(proposal.resolution.conflicts.iter().map(|conflict| format!("{} refuses to run with {}", conflict.title, conflict.incompatible_with_title)))
         .collect();
@@ -284,7 +311,8 @@ async fn propose_pack_change(state: &AppState, args: PackChangeArgs) -> Result<O
     }
     let card = json!({
         "kind": "pack_change", "pack_id": args.pack_id, "reason": args.reason,
-        "edit": { "add": edit.add, "remove": edit.remove, "message": edit.message },
+        "edit": { "add": edit.add, "remove": edit.remove, "message": edit.message, "game_version": edit.game_version, "loader": edit.loader, "update_all": edit.update_all, "allow_partial": edit.allow_partial },
+        "retarget": proposal.diff.target_changed, "updated": proposal.diff.changed.len(), "left_out": left_out,
         "added": proposal.diff.added.iter().map(|m| m.title.clone()).collect::<Vec<_>>(),
         "removed": proposal.diff.removed.iter().map(|m| m.title.clone()).collect::<Vec<_>>(),
     });
@@ -364,19 +392,6 @@ fn drive_ui(args: DriveArgs) -> Result<Outcome, Outcome> {
     Ok(Outcome { for_model: json!({ "driving": "the app is doing these steps now, with you floating to each" }).to_string(), card: Some(card) })
 }
 
-async fn list_servers(state: &AppState) -> Result<Outcome, Outcome> {
-    let servers = state.database.list_servers().map_err(|error| refused(error.to_string()))?;
-    let mut listed = Vec::new();
-    for server in servers.iter().filter(|server| !server.ephemeral) {
-        let status = state.hosting.status(&server.id).await;
-        listed.push(json!({
-            "server_id": server.id, "name": server.name, "state": status.phase, "players": status.players,
-            "pack_id": server.pack_id, "revision": server.revision, "minecraft": server.game_version, "preview": server.preview_of.is_some(),
-        }));
-    }
-    Ok(said(json!(listed)))
-}
-
 async fn explain_server(state: &AppState, server_id: &str) -> Result<Outcome, Outcome> {
     let server = state.database.get_server(server_id).ok().flatten().ok_or_else(|| refused(format!("no server {server_id}; call list_servers")))?;
     let status = state.hosting.status(&server.id).await;
@@ -426,7 +441,7 @@ mod tests {
         unique.sort();
         unique.dedup();
         assert_eq!(unique.len(), names.len(), "{names:?}");
-        for flow in ["propose_bundle_change", "propose_new_pack", "propose_verify", "propose_server", "drive_ui"] {
+        for flow in ["propose_bundle_change", "propose_new_pack", "propose_verify", "propose_server", "drive_ui", "list_servers", "server_upgrade_plan", "propose_server_action", "propose_preview", "propose_move", "propose_end_preview"] {
             assert!(names.iter().any(|name| name == flow), "{flow}");
         }
     }

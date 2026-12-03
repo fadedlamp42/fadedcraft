@@ -1,0 +1,171 @@
+// one card Fade proposes: what it would do, and an Apply button that does it
+// through the app's own routes. nothing on a card happens before Apply, except
+// drive cards, which only move around (see fadeDrive.ts)
+
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Check } from 'lucide-react'
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { api } from '../../api'
+import { bundlesApi } from '../../bundlesApi'
+import type { FadeCard } from '../../fadeApi'
+import { Button, useToast } from '../../ui'
+import { upgradeApi } from '../../upgradeApi'
+
+export function CardView({ card, onDone }: { card: FadeCard; onDone?: (outcome: string) => void }) {
+  const navigate = useNavigate()
+  const toast = useToast()
+  const queryClient = useQueryClient()
+  const [state, setState] = useState<'waiting' | 'applied' | 'dismissed'>('waiting')
+  const apply = useMutation({
+    mutationFn: async () => {
+      if (card.kind === 'drive') return 'moved'
+      if (card.kind === 'server_action') {
+        const countdown = { delay_seconds: card.countdown_seconds, announce: card.countdown_seconds > 0 }
+        if (card.action === 'start') await api.startServer(card.server_id)
+        if (card.action === 'stop') await api.stopServerIn(card.server_id, countdown)
+        if (card.action === 'restart') await api.restartServer(card.server_id, countdown)
+        navigate(`/servers/${card.server_id}`)
+        return `${card.action} ${card.server_name}${card.countdown_seconds ? ` after a ${card.countdown_seconds}s countdown` : ''}`
+      }
+      if (card.kind === 'preview') {
+        const preview = await upgradeApi.startPreview(card.server_id, card.revision)
+        navigate(`/servers/${card.server_id}`)
+        return `started a preview of ${card.server_name} on r${card.revision} (preview id ${preview.server.id}, join at ${preview.addresses.map((entry) => entry.address).join(' / ')})`
+      }
+      if (card.kind === 'move') {
+        const moved = await upgradeApi.move(card.server_id)
+        navigate(`/servers/${card.server_id}`)
+        return moved.description
+      }
+      if (card.kind === 'end_preview') {
+        await upgradeApi.endPreview(card.server_id)
+        return `ended the preview of ${card.server_name}`
+      }
+      if (card.kind === 'new_pack') {
+        const made = await api.createPack({ name: card.name, game_version: card.game_version, loader: card.loader, mods: card.mods, allow_partial: true })
+        if (!made.created || !made.id) throw new Error('the pack could not be made')
+        const leftOutIds = made.proposal.resolution.unavailable.map((entry) => entry.project_id)
+        for (const bundleId of card.bundle_ids) await bundlesApi.recordUse(made.id, bundleId, leftOutIds)
+        navigate(`/packs/${made.id}`)
+        return `made the pack ${card.name} (id ${made.id}, r${made.revision}, ${made.proposal.lockfile.mods.length} mods)`
+      }
+      if (card.kind === 'verify') {
+        await api.verify(card.pack_id, card.revision)
+        navigate(`/packs/${card.pack_id}`)
+        return `started the pre-flight of ${card.pack_name} r${card.revision}`
+      }
+      if (card.kind === 'new_server') {
+        const hosted = await api.createServer({ name: card.name, pack_id: card.pack_id, revision: card.revision, memory: card.memory ?? undefined })
+        navigate(`/servers/${hosted.server.id}`)
+        return `started the server ${hosted.server.name} (id ${hosted.server.id}) at ${hosted.addresses.map((entry) => entry.address).join(' / ')}`
+      }
+      if (card.kind === 'bundle_change') {
+        const saved = card.bundle_id
+          ? await bundlesApi.update(card.bundle_id, card.name, card.description, card.project_ids)
+          : await bundlesApi.create(card.name, card.description, card.project_ids)
+        return `Saved the bundle ${saved.name}`
+      }
+      if (card.kind === 'pack_change') {
+        const result = await api.commit(card.pack_id, {
+          add: card.edit.add,
+          remove: card.edit.remove,
+          message: card.edit.message ?? undefined,
+          game_version: card.edit.game_version ?? undefined,
+          loader: card.edit.loader ?? undefined,
+          update_all: card.edit.update_all || undefined,
+          allow_partial: card.edit.allow_partial || undefined,
+        })
+        if (!result.committed) throw new Error(result.reason ?? 'the pack could not take that change')
+        return `Saved as r${result.revision}`
+      }
+      const result = await api.saveSettings(card.server_id, { properties: card.properties, then: 'save' })
+      return result.outcome
+    },
+    onSuccess: (outcome) => {
+      setState('applied')
+      toast('green', outcome)
+      queryClient.invalidateQueries()
+      onDone?.(outcome)
+    },
+    onError: (error) => toast('red', String(error)),
+  })
+  if (card.kind === 'drive')
+    return (
+      <div className="self-start rounded-xl border border-ink-600 px-3 py-1.5 text-xs text-zinc-400" data-testid="fade-card-drive">
+        Floating you there: {card.steps.map((step) => step.go_to ?? step.click ?? step.type_into).filter(Boolean).join(' → ')}
+      </div>
+    )
+  return (
+    <div className="rounded-xl border border-violet-500/30 bg-violet-500/5 p-3 text-sm" data-testid={`fade-card-${card.kind}`}>
+      <div className="text-zinc-200">{card.reason}</div>
+      {card.kind === 'pack_change' && (
+        <div className="mt-1.5 flex flex-col gap-0.5 text-xs">
+          {card.retarget && <div className="text-amber-300">Changes the pack to {card.retarget}; servers stay on their revision until moved through a preview</div>}
+          {!!card.updated && <div className="text-sky-300">Updates {card.updated} mods to newer builds</div>}
+          {!!card.left_out?.length && <div className="text-amber-300">Left out (no fitting file): {card.left_out.join(', ')}</div>}
+          {card.added.length > 0 && <div className="text-grass-300">+ {card.added.join(', ')}</div>}
+          {card.removed.length > 0 && <div className="text-red-300">− {card.removed.join(', ')}</div>}
+        </div>
+      )}
+      {card.kind === 'server_action' && (
+        <div className="mt-1.5 text-xs text-zinc-300">
+          {card.action[0].toUpperCase() + card.action.slice(1)} {card.server_name}
+          {card.countdown_seconds > 0 && `, warning players ${card.countdown_seconds}s ahead in chat`}
+        </div>
+      )}
+      {card.kind === 'preview' && <div className="mt-1.5 text-xs text-zinc-300">Test flight: a copy of {card.server_name}'s world on r{card.revision}, on its own port. The real world is untouched.</div>}
+      {card.kind === 'move' && (
+        <div className="mt-1.5 flex flex-col gap-0.5 text-xs">
+          <div className="text-zinc-300">Back up {card.server_name}'s world, move it to r{card.revision} and start it</div>
+          {card.could_not_load.length > 0 && <div className="text-red-300" data-testid="card-lost">These turn to air: {card.could_not_load.join(', ')}</div>}
+        </div>
+      )}
+      {card.kind === 'end_preview' && <div className="mt-1.5 text-xs text-zinc-300">End the preview of {card.server_name}; the real world is untouched</div>}
+      {card.kind === 'new_pack' && (
+        <div className="mt-1.5 flex flex-col gap-0.5 text-xs">
+          <div className="text-zinc-300">
+            New pack {card.name}: {card.loader} {card.game_version}, {card.mod_count} mods with what they need
+          </div>
+          {card.left_out.length > 0 && <div className="text-amber-300">left out (no file for this version): {card.left_out.join(', ')}</div>}
+        </div>
+      )}
+      {card.kind === 'verify' && <div className="mt-1.5 text-xs text-zinc-300">Pre-flight {card.pack_name} r{card.revision}: a throwaway server boots it to prove it starts (a minute or few)</div>}
+      {card.kind === 'new_server' && (
+        <div className="mt-1.5 flex flex-col gap-0.5 text-xs">
+          <div className="text-zinc-300">
+            Host {card.name} from {card.pack_name} r{card.revision}
+            {card.memory ? ` with ${card.memory}` : ''}
+          </div>
+          <div className={card.preflight === 'passed' ? 'text-grass-300' : 'text-amber-300'} data-testid="card-preflight">
+            {card.preflight === 'passed' ? 'Passed its pre-flight' : card.preflight === 'running' ? 'Pre-flight still running' : card.preflight === 'failed' ? 'Failed its pre-flight: it may crash' : 'Not pre-flighted yet: it may crash'}
+          </div>
+        </div>
+      )}
+      {card.kind === 'bundle_change' && (
+        <div className="mt-1.5 flex flex-col gap-0.5 text-xs">
+          <div className="text-zinc-300">{card.bundle_id ? `Bundle ${card.name}` : `New bundle ${card.name}`}</div>
+          {card.added.length > 0 && <div className="text-grass-300">+ {card.added.join(', ')}</div>}
+          {card.removed.length > 0 && <div className="text-red-300">− {card.removed.join(', ')}</div>}
+        </div>
+      )}
+      {card.kind === 'server_settings' && (
+        <div className="mt-1.5 font-mono text-xs text-zinc-300">
+          {card.server_name}: {card.properties.map(([key, value]) => `${key}=${value}`).join(', ')}
+        </div>
+      )}
+      {state === 'waiting' ? (
+        <div className="mt-2 flex gap-2">
+          <Button size="sm" variant="primary" busy={apply.isPending} onClick={() => apply.mutate()} data-testid="fade-apply">
+            <Check className="size-3.5" /> Apply
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setState('dismissed')}>
+            No thanks
+          </Button>
+        </div>
+      ) : (
+        <div className="mt-2 text-xs text-zinc-500">{state === 'applied' ? 'Applied.' : 'Left as it was.'}</div>
+      )}
+    </div>
+  )
+}

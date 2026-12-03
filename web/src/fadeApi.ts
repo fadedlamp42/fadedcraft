@@ -16,7 +16,21 @@ export interface FadeStatus {
 }
 
 export type FadeCard =
-  | { kind: 'pack_change'; pack_id: string; reason: string; edit: { add: string[]; remove: string[]; message: string | null }; added: string[]; removed: string[] }
+  | {
+      kind: 'pack_change'
+      pack_id: string
+      reason: string
+      edit: { add: string[]; remove: string[]; message: string | null; game_version?: string | null; loader?: Loader | null; update_all?: boolean; allow_partial?: boolean }
+      added: string[]
+      removed: string[]
+      retarget?: string | null
+      updated?: number
+      left_out?: string[]
+    }
+  | { kind: 'server_action'; server_id: string; server_name: string; action: 'start' | 'stop' | 'restart'; countdown_seconds: number; reason: string }
+  | { kind: 'preview'; server_id: string; server_name: string; revision: number; reason: string }
+  | { kind: 'move'; server_id: string; server_name: string; revision: number; could_not_load: string[]; reason: string }
+  | { kind: 'end_preview'; server_id: string; server_name: string; reason: string }
   | { kind: 'server_settings'; server_id: string; server_name: string; reason: string; properties: [string, string][] }
   | { kind: 'bundle_change'; bundle_id: string | null; name: string; description: string; project_ids: string[]; added: string[]; removed: string[]; reason: string }
   | { kind: 'drive'; steps: DriveStep[] }

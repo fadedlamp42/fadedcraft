@@ -246,3 +246,47 @@ mod tests {
         assert_eq!(java_tag("26.1"), "java21");
     }
 }
+
+/// what a running container is using right now
+#[derive(Clone, Debug, serde::Serialize, PartialEq)]
+pub struct Usage {
+    /// working memory, without the reclaimable file cache (what `docker stats` shows)
+    pub memory_mb: u64,
+    /// share of the whole machine's cpu, where 100 is one full core
+    pub cpu_percent: f64,
+}
+
+/// read docker's stats answer (two samples, so cpu can be measured) into a Usage
+pub fn usage_from_stats(stats: &serde_json::Value) -> Option<Usage> {
+    let number = |pointer: &str| stats.pointer(pointer).and_then(serde_json::Value::as_u64);
+    let usage = number("/memory_stats/usage")?;
+    // cgroup v2 calls the cache inactive_file; v1 calls it cache
+    let cache = number("/memory_stats/stats/inactive_file").or_else(|| number("/memory_stats/stats/cache")).unwrap_or(0);
+    let cpu_delta = number("/cpu_stats/cpu_usage/total_usage").unwrap_or(0).saturating_sub(number("/precpu_stats/cpu_usage/total_usage").unwrap_or(0));
+    let system_delta = number("/cpu_stats/system_cpu_usage").unwrap_or(0).saturating_sub(number("/precpu_stats/system_cpu_usage").unwrap_or(0));
+    let cpus = number("/cpu_stats/online_cpus").unwrap_or(1).max(1);
+    let cpu_percent = if system_delta == 0 { 0.0 } else { cpu_delta as f64 / system_delta as f64 * cpus as f64 * 100.0 };
+    Some(Usage { memory_mb: usage.saturating_sub(cache) / (1024 * 1024), cpu_percent: (cpu_percent * 10.0).round() / 10.0 })
+}
+
+/// a running server's memory and cpu, or None when it is not running
+pub async fn usage(docker: &Docker, server_id: &str) -> Option<Usage> {
+    let options = bollard::container::StatsOptions { stream: false, one_shot: false };
+    let stats = docker.stats(&container_name(server_id), Some(options)).next().await?.ok()?;
+    usage_from_stats(&serde_json::to_value(stats).ok()?)
+}
+
+#[cfg(test)]
+mod usage_tests {
+    #[test]
+    fn memory_leaves_out_the_cache_and_cpu_is_measured_between_two_samples() {
+        let stats = serde_json::json!({
+            "memory_stats": { "usage": 1_300u64 * 1024 * 1024, "stats": { "inactive_file": 300u64 * 1024 * 1024 } },
+            "cpu_stats": { "cpu_usage": { "total_usage": 3_000_000u64 }, "system_cpu_usage": 20_000_000u64, "online_cpus": 8 },
+            "precpu_stats": { "cpu_usage": { "total_usage": 1_000_000u64 }, "system_cpu_usage": 10_000_000u64 },
+        });
+        let usage = super::usage_from_stats(&stats).unwrap();
+        assert_eq!(usage.memory_mb, 1000);
+        assert_eq!(usage.cpu_percent, 160.0, "2 of 10 units across 8 cores is 1.6 cores");
+    }
+}

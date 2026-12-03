@@ -39,6 +39,10 @@ fadedcraft builds Minecraft modpacks that are proven to boot, and hosts them as 
 - Files tab: edit mod config files with a check that they still parse, and an undo history.
 - Spawn point: while a player is online, "Spawn where <name> stands" on the Overview tab moves the world spawn there. On a server this never turns achievements off (only cheats in single player do).
 
+## What you can tell and do about servers
+
+list_servers gives every server's state, players (names, and how many of the maximum), the memory and cpu it uses right now (cpu where 100 means one full core of the PC), its join addresses with ports, its pack and revision, and whether a newer revision exists. The PC has about 10 GB for all servers together and other things use some of it, so mention memory when several big servers run. You can propose starting, stopping and restarting (with a countdown in chat for stop and restart), previews, moves, and pack changes (add, remove, update every mod to its newest build, change the Minecraft version or loader).
+
 ## Backups
 
 Worlds are backed up every 6 hours while played (adjustable), before risky changes (repairs, moves), and on demand, into ~/.fadedcraft/backups/<server>-<id> on the PC, 12 kept per server. Backups survive deleting a server. Restore or start a new world from the Backups tab.
@@ -50,6 +54,8 @@ Worlds are backed up every 6 hours while played (adjustable), before risky chang
 - Adding mods is mostly safe: new ores and structures only appear in land explored afterwards, but mods that change rules (health, hunger, thirst) apply to everyone at once.
 - "Preview" boots a copy of the world and its settings on the new revision, on its own port. People can join it and look around; nothing there touches the real world. The preview lists anything its copy of the world could not load.
 - "Move" unlocks once the preview booted and the real server is stopped. It backs up the world, moves it, removes the preview and starts the server.
+- How you do it: read server_upgrade_plan first and say plainly what would be lost (blocks, items people carry, dimensions). Propose the preview, give its join address and port once it boots (it is a test flight: anyone can join it and nothing there touches the real world), and ask them to look around, especially their bases and chests. Then propose stopping the real server (with a countdown if anyone is on), then the move. Never skip the preview, even for "just adding a mod". If the preview could not load something, say what.
+- Changing a pack's Minecraft version is the riskiest change: worlds can only move to newer Minecraft versions, never back, and most mods change between versions. A pack's version can change freely (it makes a new revision); a server only follows through a preview and a move.
 
 ## Pack summaries and bundles
 

@@ -1,17 +1,16 @@
 // talking to Fade: his replies, and the change cards he proposes. a card does
 // nothing until the person taps Apply, which goes through the app's own routes
 
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { Check, Send, X } from 'lucide-react'
+import { Send, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
-import { useLocation, useNavigate } from 'react-router-dom'
-import { api } from '../../api'
-import { bundlesApi } from '../../bundlesApi'
+import { useLocation } from 'react-router-dom'
 import { screenSnapshot, type DriveStep } from '../../fadeDrive'
-import { fadeApi, type FadeCard, type FadeMessage, type FadeTurn } from '../../fadeApi'
-import { Button, inputClass, useToast } from '../../ui'
+import { fadeApi, type FadeMessage, type FadeTurn } from '../../fadeApi'
+import { CardView } from './FadeCard'
+import { Button, inputClass } from '../../ui'
 import FadeGhost from './FadeGhost'
 import { EMOTICON_POSES, type Pose } from './sprite'
 
@@ -29,117 +28,6 @@ export function describePage(pathname: string): string {
 /** the face an emoticon in his reply asks for (:D, ;), :3 ...), if any */
 export function faceFor(reply: string): Pose | null {
   return EMOTICON_POSES.find(([pattern]) => pattern.test(reply))?.[1] ?? null
-}
-
-export function CardView({ card, onDone }: { card: FadeCard; onDone?: (outcome: string) => void }) {
-  const navigate = useNavigate()
-  const toast = useToast()
-  const queryClient = useQueryClient()
-  const [state, setState] = useState<'waiting' | 'applied' | 'dismissed'>('waiting')
-  const apply = useMutation({
-    mutationFn: async () => {
-      if (card.kind === 'drive') return 'moved'
-      if (card.kind === 'new_pack') {
-        const made = await api.createPack({ name: card.name, game_version: card.game_version, loader: card.loader, mods: card.mods, allow_partial: true })
-        if (!made.created || !made.id) throw new Error('the pack could not be made')
-        const leftOutIds = made.proposal.resolution.unavailable.map((entry) => entry.project_id)
-        for (const bundleId of card.bundle_ids) await bundlesApi.recordUse(made.id, bundleId, leftOutIds)
-        navigate(`/packs/${made.id}`)
-        return `made the pack ${card.name} (id ${made.id}, r${made.revision}, ${made.proposal.lockfile.mods.length} mods)`
-      }
-      if (card.kind === 'verify') {
-        await api.verify(card.pack_id, card.revision)
-        navigate(`/packs/${card.pack_id}`)
-        return `started the pre-flight of ${card.pack_name} r${card.revision}`
-      }
-      if (card.kind === 'new_server') {
-        const hosted = await api.createServer({ name: card.name, pack_id: card.pack_id, revision: card.revision, memory: card.memory ?? undefined })
-        navigate(`/servers/${hosted.server.id}`)
-        return `started the server ${hosted.server.name} (id ${hosted.server.id}) at ${hosted.addresses.map((entry) => entry.address).join(' / ')}`
-      }
-      if (card.kind === 'bundle_change') {
-        const saved = card.bundle_id
-          ? await bundlesApi.update(card.bundle_id, card.name, card.description, card.project_ids)
-          : await bundlesApi.create(card.name, card.description, card.project_ids)
-        return `Saved the bundle ${saved.name}`
-      }
-      if (card.kind === 'pack_change') {
-        const result = await api.commit(card.pack_id, { add: card.edit.add, remove: card.edit.remove, message: card.edit.message ?? undefined })
-        if (!result.committed) throw new Error(result.reason ?? 'the pack could not take that change')
-        return `Saved as r${result.revision}`
-      }
-      const result = await api.saveSettings(card.server_id, { properties: card.properties, then: 'save' })
-      return result.outcome
-    },
-    onSuccess: (outcome) => {
-      setState('applied')
-      toast('green', outcome)
-      queryClient.invalidateQueries()
-      onDone?.(outcome)
-    },
-    onError: (error) => toast('red', String(error)),
-  })
-  if (card.kind === 'drive')
-    return (
-      <div className="self-start rounded-xl border border-ink-600 px-3 py-1.5 text-xs text-zinc-400" data-testid="fade-card-drive">
-        Floating you there: {card.steps.map((step) => step.go_to ?? step.click ?? step.type_into).filter(Boolean).join(' → ')}
-      </div>
-    )
-  return (
-    <div className="rounded-xl border border-violet-500/30 bg-violet-500/5 p-3 text-sm" data-testid={`fade-card-${card.kind}`}>
-      <div className="text-zinc-200">{card.reason}</div>
-      {card.kind === 'pack_change' && (
-        <div className="mt-1.5 flex flex-col gap-0.5 text-xs">
-          {card.added.length > 0 && <div className="text-grass-300">+ {card.added.join(', ')}</div>}
-          {card.removed.length > 0 && <div className="text-red-300">− {card.removed.join(', ')}</div>}
-        </div>
-      )}
-      {card.kind === 'new_pack' && (
-        <div className="mt-1.5 flex flex-col gap-0.5 text-xs">
-          <div className="text-zinc-300">
-            New pack {card.name}: {card.loader} {card.game_version}, {card.mod_count} mods with what they need
-          </div>
-          {card.left_out.length > 0 && <div className="text-amber-300">left out (no file for this version): {card.left_out.join(', ')}</div>}
-        </div>
-      )}
-      {card.kind === 'verify' && <div className="mt-1.5 text-xs text-zinc-300">Pre-flight {card.pack_name} r{card.revision}: a throwaway server boots it to prove it starts (a minute or few)</div>}
-      {card.kind === 'new_server' && (
-        <div className="mt-1.5 flex flex-col gap-0.5 text-xs">
-          <div className="text-zinc-300">
-            Host {card.name} from {card.pack_name} r{card.revision}
-            {card.memory ? ` with ${card.memory}` : ''}
-          </div>
-          <div className={card.preflight === 'passed' ? 'text-grass-300' : 'text-amber-300'} data-testid="card-preflight">
-            {card.preflight === 'passed' ? 'Passed its pre-flight' : card.preflight === 'running' ? 'Pre-flight still running' : card.preflight === 'failed' ? 'Failed its pre-flight: it may crash' : 'Not pre-flighted yet: it may crash'}
-          </div>
-        </div>
-      )}
-      {card.kind === 'bundle_change' && (
-        <div className="mt-1.5 flex flex-col gap-0.5 text-xs">
-          <div className="text-zinc-300">{card.bundle_id ? `Bundle ${card.name}` : `New bundle ${card.name}`}</div>
-          {card.added.length > 0 && <div className="text-grass-300">+ {card.added.join(', ')}</div>}
-          {card.removed.length > 0 && <div className="text-red-300">− {card.removed.join(', ')}</div>}
-        </div>
-      )}
-      {card.kind === 'server_settings' && (
-        <div className="mt-1.5 font-mono text-xs text-zinc-300">
-          {card.server_name}: {card.properties.map(([key, value]) => `${key}=${value}`).join(', ')}
-        </div>
-      )}
-      {state === 'waiting' ? (
-        <div className="mt-2 flex gap-2">
-          <Button size="sm" variant="primary" busy={apply.isPending} onClick={() => apply.mutate()} data-testid="fade-apply">
-            <Check className="size-3.5" /> Apply
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setState('dismissed')}>
-            No thanks
-          </Button>
-        </div>
-      ) : (
-        <div className="mt-2 text-xs text-zinc-500">{state === 'applied' ? 'Applied.' : 'Left as it was.'}</div>
-      )}
-    </div>
-  )
 }
 
 export default function FadeChat({ onClose, onDrive, onFace }: {

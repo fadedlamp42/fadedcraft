@@ -286,3 +286,35 @@ export const FromBundleToPackToServer = meta.story({
     await expect(said[2]).toMatch(/^Applied: started the pre-flight of Cozy r1/)
   },
 })
+
+export const HeRunsServersAndTestFlights = meta.story({
+  parameters: {
+    api: {
+      'POST /api/fade/chat': {
+        conversation_id: 'c4',
+        reply: 'Cozy Crops has 2 of you on and uses 1.4 GB. Here is the plan :3',
+        mood: 'ok',
+        spent_today_usd: 0.002,
+        cards: [
+          { kind: 'server_action', server_id: 's1', server_name: 'Cozy Crops', action: 'stop', countdown_seconds: 30, reason: 'Stop it so the world can move' },
+          { kind: 'preview', server_id: 's1', server_name: 'Cozy Crops', revision: 2, reason: 'Try r2 on a copy first' },
+          { kind: 'move', server_id: 's1', server_name: 'Cozy Crops', revision: 2, could_not_load: ['waystones:waystone'], reason: 'Move the real world to r2' },
+        ],
+      },
+      'POST /api/servers/s1/stop': { stopping: true },
+    },
+  },
+  render: () => <FadeChat onClose={() => {}} />,
+  play: async ({ canvasElement }) => {
+    localStorage.removeItem('fade-conversation')
+    const canvas = within(canvasElement)
+    await userEvent.type(canvas.getByTestId('fade-input'), 'move cozy crops to the new version')
+    await userEvent.click(canvas.getByTestId('fade-send'))
+    await expect(await canvas.findByTestId('card-lost')).toHaveTextContent('These turn to air: waystones:waystone')
+    await expect(canvas.getByTestId('fade-card-preview')).toHaveTextContent('Test flight')
+    const stop = canvas.getByTestId('fade-card-server_action')
+    await expect(stop).toHaveTextContent('warning players 30s ahead in chat')
+    await userEvent.click(within(stop).getByTestId('fade-apply'))
+    await waitFor(() => expect(requests.find((request) => request.path === '/api/servers/s1/stop')?.body).toEqual({ delay_seconds: 30, announce: true }))
+  },
+})
