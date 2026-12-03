@@ -48,6 +48,7 @@ pub fn definitions() -> Value {
         tool("search_mods", "Search Modrinth for mods. With pack_id, only mods that fit that pack's version and loader.", json!({ "query": id("what to look for"), "pack_id": id("optional pack id to filter by") }), &["query"]),
         tool("propose_pack_change", "Propose adding and/or removing mods in a pack. Nothing changes until the person taps Apply. Use modrinth project ids or slugs from search_mods / get_pack.",
             json!({ "pack_id": id("pack id"), "add": ids("projects to add"), "remove": ids("project ids to remove"), "reason": id("one short sentence the person will read") }), &["pack_id", "reason"]),
+        tool("list_bundles", "Every bundle (reusable set of mods): name, its mods, and which packs use it.", json!({}), &[]),
         tool("list_servers", "Every hosted server: id, name, state (online, crashed...), players online, which pack revision it runs.", json!({}), &[]),
         tool("explain_server", "Why a server is not running: fadedcraft's diagnoses in plain words, with the fixes it knows.", json!({ "server_id": id("server id") }), &["server_id"]),
         tool("propose_server_settings", "Propose server.properties changes (difficulty, pvp, gamemode, max-players, view-distance, spawn-protection, motd, hardcore...). Nothing changes until the person taps Apply.",
@@ -112,6 +113,7 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
             Err(outcome) => Err(outcome),
         },
         "list_servers" => list_servers(state).await,
+        "list_bundles" => list_bundles(state),
         "explain_server" => match parse::<ServerArgs>(arguments) {
             Ok(args) => explain_server(state, &args.server_id).await,
             Err(outcome) => Err(outcome),
@@ -210,6 +212,18 @@ async fn propose_pack_change(state: &AppState, args: PackChangeArgs) -> Result<O
         "removed": proposal.diff.removed.iter().map(|m| m.title.clone()).collect::<Vec<_>>(),
     });
     Ok(Outcome { for_model: json!({ "proposed": proposal.diff.summary(), "waiting_for": "the person to tap Apply" }).to_string(), card: Some(card) })
+}
+
+fn list_bundles(state: &AppState) -> Result<Outcome, Outcome> {
+    let bundles = state.database.bundles().map_err(|error| refused(error.to_string()))?;
+    Ok(said(json!(bundles
+        .iter()
+        .map(|bundle| json!({
+            "bundle_id": bundle.id, "name": bundle.name, "description": bundle.description,
+            "mods": bundle.mods.iter().map(|m| m.title.clone()).collect::<Vec<_>>(),
+            "used_by": bundle.used_by.iter().map(|pack| pack.name.clone()).collect::<Vec<_>>(),
+        }))
+        .collect::<Vec<_>>())))
 }
 
 async fn list_servers(state: &AppState) -> Result<Outcome, Outcome> {

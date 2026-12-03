@@ -38,6 +38,10 @@ export const GLOSSARY: Record<string, Entry> = {
     term: 'Revision',
     short: 'A saved version of a pack (r1, r2, ...). Every change makes a new one; old ones never change, so you can always go back.',
   },
+  bundle: {
+    term: 'Bundle',
+    short: 'A named, reusable set of mods (like "Always" or "Home") you can put in any pack. It holds mods, not files, so changing it never touches a pack or a world by itself.',
+  },
   dependency: {
     term: 'Dependency',
     short: 'A mod another mod needs to work, often a shared library. fadedcraft adds these for you and shows which mod asked for each.',
@@ -68,6 +72,10 @@ export const GLOSSARY: Record<string, Entry> = {
     term: 'Join address',
     short: 'What players type under Multiplayer, Add Server. Use the home network one when you are in the same house, the other one from anywhere else it reaches.',
   },
+  preview: {
+    term: 'Preview',
+    short: 'A copy of a server\u2019s world running a newer pack revision on its own port. Join it and look around before moving the real world; nothing there touches the real one.',
+  },
   console: {
     term: 'Console',
     short: 'The server\u2019s live log, where you can also type commands like "say hello" or "op YourName" (no slash needed).',
@@ -87,7 +95,7 @@ export const GLOSSARY: Record<string, Entry> = {
   },
   backup: {
     term: 'Backup',
-    short: 'A saved copy of the world and its settings. fadedcraft makes them on a schedule and before anything risky, and keeps copies on a second machine.',
+    short: 'A saved copy of the world and its settings. fadedcraft makes them on a schedule and before anything risky, and can also copy them to a second machine.',
   },
   restart_countdown: {
     term: 'Restart countdown',

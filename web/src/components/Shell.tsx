@@ -3,7 +3,7 @@
 // so storybook can show a page inside the real frame at any viewport.
 
 import { clsx } from 'clsx'
-import { Boxes, Compass, Home as HomeIcon, Server as ServerIcon, Settings as SettingsIcon } from 'lucide-react'
+import { Boxes, Compass, Home as HomeIcon, Layers, Server as ServerIcon, Settings as SettingsIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 
@@ -69,9 +69,10 @@ function TabLink({ destination }: { destination: Destination }) {
   )
 }
 
-export default function Shell({ children, packCount, serverCount, onlineCount, corner }: {
+export default function Shell({ children, packCount, bundleCount, serverCount, onlineCount, corner }: {
   children: ReactNode
   packCount?: number
+  bundleCount?: number
   serverCount?: number
   onlineCount: number
   /** floats above everything in the bottom corner (Fade lives here) */
@@ -81,6 +82,7 @@ export default function Shell({ children, packCount, serverCount, onlineCount, c
     { to: '/', label: 'Home', icon: <HomeIcon className="size-5 md:size-4" />, end: true },
     { to: '/discover', label: 'Discover', icon: <Compass className="size-5 md:size-4" /> },
     { to: '/packs', label: 'Packs', icon: <Boxes className="size-5 md:size-4" />, count: packCount },
+    { to: '/bundles', label: 'Bundles', icon: <Layers className="size-5 md:size-4" />, count: bundleCount },
     { to: '/servers', label: 'Servers', icon: <ServerIcon className="size-5 md:size-4" />, count: serverCount },
   ]
   return (

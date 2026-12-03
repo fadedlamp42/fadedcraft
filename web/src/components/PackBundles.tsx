@@ -26,13 +26,17 @@ export default function PackBundles({ packId, lockfile, editable, onChanged }: {
   // a bundle's mods enter the pack as an ordinary revision; the bundle is remembered only once that lands
   const bringIn = useMutation({
     mutationFn: async ({ bundle, projectIds, excluded }: { bundle: Bundle; projectIds: string[]; excluded: string[] }) => {
-      const result = await api.commit(packId, { add: projectIds, message: `bundle ${bundle.name}` })
+      // a bundle spans versions: mods with no file for this pack's version are left out, and remembered as left out
+      const result = await api.commit(packId, { add: projectIds, message: `bundle ${bundle.name}`, allow_partial: true })
+      const resolution = result.proposal?.resolution ?? { unavailable: [], conflicts: [] }
       if (!result.committed && result.reason !== 'nothing changed') {
-        const problems = [...result.proposal.resolution.unavailable.map((entry) => `${entry.title}: ${entry.reason}`), ...result.proposal.resolution.conflicts.map((entry) => `${entry.title} refuses ${entry.incompatible_with_title}`)]
+        const problems = [...resolution.unavailable.map((entry) => `${entry.title}: ${entry.reason}`), ...resolution.conflicts.map((entry) => `${entry.title} refuses ${entry.incompatible_with_title}`)]
         throw new Error(problems.join('; ') || result.reason || 'the pack could not take this bundle')
       }
-      await bundlesApi.recordUse(packId, bundle.id, excluded)
-      return result.committed ? `${bundle.name} → r${result.revision}` : `${bundle.name} was already all here`
+      const leftOut = resolution.unavailable.filter((entry) => projectIds.includes(entry.project_id))
+      await bundlesApi.recordUse(packId, bundle.id, [...excluded, ...leftOut.map((entry) => entry.project_id)])
+      const note = leftOut.length ? `; left out ${leftOut.map((entry) => entry.title).join(', ')} (no file for this pack)` : ''
+      return (result.committed ? `${bundle.name} → r${result.revision}` : `${bundle.name} was already all here`) + note
     },
     onSuccess: (outcome) => {
       toast('green', outcome)

@@ -16,6 +16,8 @@ export interface Bundle {
   description: string
   created_at: string
   mods: BundleMod[]
+  /** packs built with this bundle */
+  used_by: { pack_id: string; name: string }[]
 }
 
 export interface PackBundle {
@@ -41,6 +43,9 @@ export interface PackSummary {
 export const bundlesApi = {
   list: () => request<Bundle[]>('/api/bundles'),
   create: (name: string, description: string, projectIds: string[]) => post<Bundle>('/api/bundles', { name, description, project_ids: projectIds }),
+  get: (id: string) => request<Bundle>(`/api/bundles/${id}`),
+  update: (id: string, name: string, description: string, projectIds: string[]) =>
+    request<Bundle>(`/api/bundles/${id}`, { method: 'PUT', body: JSON.stringify({ name, description, project_ids: projectIds }) }),
   remove: (id: string) => request<{ deleted: boolean }>(`/api/bundles/${id}`, { method: 'DELETE' }),
   ofPack: (packId: string) => request<PackBundle[]>(`/api/packs/${packId}/bundles`),
   recordUse: (packId: string, bundleId: string, excluded: string[]) => post<PackBundle[]>(`/api/packs/${packId}/bundles`, { bundle_id: bundleId, excluded }),

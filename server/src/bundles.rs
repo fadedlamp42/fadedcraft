@@ -58,6 +58,14 @@ pub struct Bundle {
     pub description: String,
     pub created_at: String,
     pub mods: Vec<BundleMod>,
+    /// packs built with this bundle
+    pub used_by: Vec<PackRef>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct PackRef {
+    pub pack_id: String,
+    pub name: String,
 }
 
 /// how one pack uses one bundle
@@ -74,12 +82,18 @@ impl Database {
     pub fn bundles(&self) -> rusqlite::Result<Vec<Bundle>> {
         self.with(|c| {
             let mut statement = c.prepare("SELECT id, name, description, created_at FROM bundles ORDER BY name")?;
-            let rows = statement.query_map([], |row| Ok(Bundle { id: row.get(0)?, name: row.get(1)?, description: row.get(2)?, created_at: row.get(3)?, mods: vec![] }))?;
+            let rows = statement.query_map([], |row| Ok(Bundle { id: row.get(0)?, name: row.get(1)?, description: row.get(2)?, created_at: row.get(3)?, mods: vec![], used_by: vec![] }))?;
             let mut bundles = rows.collect::<rusqlite::Result<Vec<_>>>()?;
             let mut mods = c.prepare("SELECT project_id, title, icon_url FROM bundle_mods WHERE bundle_id = ?1 ORDER BY title")?;
+            let mut packs = c.prepare(
+                "SELECT packs.id, packs.name FROM pack_bundles JOIN packs ON packs.id = pack_bundles.pack_id WHERE pack_bundles.bundle_id = ?1 ORDER BY packs.name",
+            )?;
             for bundle in &mut bundles {
                 bundle.mods = mods
                     .query_map(params![bundle.id], |row| Ok(BundleMod { project_id: row.get(0)?, title: row.get(1)?, icon_url: row.get(2)? }))?
+                    .collect::<rusqlite::Result<_>>()?;
+                bundle.used_by = packs
+                    .query_map(params![bundle.id], |row| Ok(PackRef { pack_id: row.get(0)?, name: row.get(1)? }))?
                     .collect::<rusqlite::Result<_>>()?;
             }
             Ok(bundles)
@@ -275,6 +289,7 @@ mod tests {
         database.with(|c| c.execute("INSERT INTO packs (id, name, created_at) VALUES ('p1', 'Aged', 'now')", [])).unwrap();
         database.use_bundle("p1", "b1", &["ipn".into()]).unwrap();
         assert_eq!(database.bundles_of_pack("p1").unwrap(), vec![("b1".to_string(), vec!["ipn".to_string()])]);
+        assert_eq!(database.bundle("b1").unwrap().unwrap().used_by, vec![PackRef { pack_id: "p1".into(), name: "Aged".into() }]);
         database.delete_bundle("b1").unwrap();
         assert!(database.bundles_of_pack("p1").unwrap().is_empty());
     }
