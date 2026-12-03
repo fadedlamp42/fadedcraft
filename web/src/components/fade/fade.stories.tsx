@@ -242,3 +242,47 @@ export const HeProposesABundle = meta.story({
     await waitFor(() => expect(requests.find((request) => request.method === 'POST' && request.path === '/api/bundles')?.body).toEqual({ name: 'Creatures', description: '', project_ids: ['am', 'naturalist'] }))
   },
 })
+
+/** Fade's side of the walk from bundle to server: each "Applied:" message gets the next step's card */
+function walkthrough(_url: URL, init?: RequestInit): FadeTurn {
+  const message = JSON.parse(String(init?.body)).message as string
+  const turn = (reply: string, card: FadeTurn['cards'][number]): FadeTurn => ({ conversation_id: 'c3', reply, mood: 'ok', cards: [card], spent_today_usd: 0.001 })
+  if (message.startsWith('Applied: made the pack'))
+    return turn('Made! Next is the pre-flight: a throwaway boot to prove it starts.', { kind: 'verify', pack_id: 'p7', pack_name: 'Cozy', revision: 1, reason: 'Prove it boots before hosting' })
+  if (message.startsWith('Applied: started the pre-flight'))
+    return turn('Booting it now. Want the server card ready?', { kind: 'new_server', pack_id: 'p7', pack_name: 'Cozy', revision: 1, name: 'Cozy r1', memory: null, preflight: 'running', reason: 'Our cozy world' })
+  return turn('Here is a pack from your Always and Home bundles :D', {
+    kind: 'new_pack', name: 'Cozy', game_version: '1.21.1', loader: 'fabric', mods: ['sodium', 'farmers'], bundle_ids: ['b1'], mod_count: 3, left_out: [], reason: 'Both bundles, Fabric 1.21.1',
+  })
+}
+
+export const FromBundleToPackToServer = meta.story({
+  parameters: {
+    route: { path: '*', entry: '/bundles' },
+    api: {
+      'POST /api/fade/chat': walkthrough,
+      '/api/fade/conversations': { messages: [] },
+      'POST /api/packs/p7/revisions/1/verify': { started: true, server_id: 'verify-p7' },
+      'POST /api/packs/p7/bundles': [],
+      'POST /api/packs': { created: true, id: 'p7', revision: 1, proposal: { lockfile: { mods: [{}, {}, {}] }, resolution: { unavailable: [], conflicts: [] } } },
+    },
+  },
+  render: () => <FadeChat onClose={() => {}} />,
+  play: async ({ canvasElement }) => {
+    localStorage.removeItem('fade-conversation')
+    const canvas = within(canvasElement)
+    await userEvent.type(canvas.getByTestId('fade-input'), 'make our bundles into a pack and a server')
+    await userEvent.click(canvas.getByTestId('fade-send'))
+    await userEvent.click(within(await canvas.findByTestId('fade-card-new_pack')).getByTestId('fade-apply'))
+    await waitFor(() => expect(requests.find((request) => request.method === 'POST' && request.path === '/api/packs')?.body).toMatchObject({ name: 'Cozy', mods: ['sodium', 'farmers'], allow_partial: true }))
+    await waitFor(() => expect(requests.find((request) => request.path === '/api/packs/p7/bundles')?.body).toEqual({ bundle_id: 'b1', excluded: [] }))
+    // applying tells Fade, and he answers with the next step: the pre-flight
+    await userEvent.click(within(await canvas.findByTestId('fade-card-verify')).getByTestId('fade-apply'))
+    await waitFor(() => expect(requests.some((request) => request.path === '/api/packs/p7/revisions/1/verify')).toBe(true))
+    const server = await canvas.findByTestId('fade-card-new_server')
+    await expect(within(server).getByTestId('card-preflight')).toHaveTextContent('Pre-flight still running')
+    const said = requests.filter((request) => request.path === '/api/fade/chat').map((request) => (request.body as { message: string }).message)
+    await expect(said[1]).toMatch(/^Applied: made the pack Cozy/)
+    await expect(said[2]).toMatch(/^Applied: started the pre-flight of Cozy r1/)
+  },
+})

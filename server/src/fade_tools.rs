@@ -39,6 +39,14 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
 }
 
 pub fn definitions() -> Value {
+    let mut all = base_definitions();
+    if let Value::Array(tools) = &mut all {
+        tools.extend(crate::fade_flow::definitions());
+    }
+    all
+}
+
+fn base_definitions() -> Value {
     let id = |what: &str| json!({ "type": "string", "description": what });
     let ids = |what: &str| json!({ "type": "array", "items": { "type": "string" }, "description": what });
     json!([
@@ -152,6 +160,9 @@ fn parse<T: for<'a> Deserialize<'a>>(arguments: &str) -> Result<T, Outcome> {
 }
 
 pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
+    if crate::fade_flow::handles(name) {
+        return crate::fade_flow::run(state, name, arguments).await;
+    }
     let result = match name {
         "list_packs" => list_packs(state),
         "get_pack" => match parse::<PackArgs>(arguments) {
@@ -407,6 +418,18 @@ fn propose_server_settings(state: &AppState, args: ServerSettingsArgs) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_tool_is_named_once_and_the_flow_is_there() {
+        let names: Vec<String> = definitions().as_array().unwrap().iter().map(|tool| tool["function"]["name"].as_str().unwrap().to_string()).collect();
+        let mut unique = names.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), names.len(), "{names:?}");
+        for flow in ["propose_bundle_change", "propose_new_pack", "propose_verify", "propose_server", "drive_ui"] {
+            assert!(names.iter().any(|name| name == flow), "{flow}");
+        }
+    }
 
     #[test]
     fn fade_may_move_around_but_never_save_delete_start_or_stop() {

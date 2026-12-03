@@ -139,7 +139,7 @@ export default function BundleDetail() {
         {current.mods.map((mod) => (
           <div key={mod.project_id} className="flex items-center gap-3 px-4 py-2">
             <ModIcon url={mod.icon_url} title={mod.title} size={32} />
-            <button className="min-w-0 flex-1 truncate text-left font-medium text-zinc-100 hover:text-grass-300" onClick={() => openMod(mod.project_id)}>
+            <button className="min-w-0 flex-1 truncate text-left font-medium text-zinc-100 hover:text-grass-300" onClick={() => openMod(mod.project_id)} data-testid={`open-${mod.project_id}`}>
               {mod.title}
             </button>
             <Button size="sm" variant="ghost" aria-label={`Take ${mod.title} out`} onClick={() => saveMods(ids.filter((other) => other !== mod.project_id))} data-testid={`take-out-${mod.project_id}`}>

@@ -2,7 +2,7 @@
 // mirrors server/src/fade.rs and fade_tools.rs. Fade only ever proposes;
 // applying a card goes through the app's normal routes (api.commit, api.saveSettings).
 
-import { post, request } from './api'
+import { post, request, type Loader } from './api'
 import type { DriveStep } from './fadeDrive'
 
 export interface FadeStatus {
@@ -20,6 +20,9 @@ export type FadeCard =
   | { kind: 'server_settings'; server_id: string; server_name: string; reason: string; properties: [string, string][] }
   | { kind: 'bundle_change'; bundle_id: string | null; name: string; description: string; project_ids: string[]; added: string[]; removed: string[]; reason: string }
   | { kind: 'drive'; steps: DriveStep[] }
+  | { kind: 'new_pack'; name: string; game_version: string; loader: Loader; mods: string[]; bundle_ids: string[]; mod_count: number; left_out: string[]; reason: string }
+  | { kind: 'verify'; pack_id: string; pack_name: string; revision: number; reason: string }
+  | { kind: 'new_server'; pack_id: string; pack_name: string; revision: number; name: string; memory: string | null; preflight: 'passed' | 'running' | 'failed' | 'not run'; reason: string }
 
 export interface FadeTurn {
   conversation_id: string

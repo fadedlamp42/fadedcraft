@@ -356,7 +356,7 @@ export const api = {
   pack: (id: string) => request<{ pack: Pack; revisions: RevisionSummary[] }>(`/api/packs/${id}`),
   revision: (id: string, number: number) => request<Revision>(`/api/packs/${id}/revisions/${number}`),
   createPack: (body: { name: string; description?: string; game_version: string; loader: Loader; mods?: string[]; allow_partial?: boolean }) =>
-    post<{ created: boolean; id?: string; proposal: Proposal }>('/api/packs', body),
+    post<{ created: boolean; id?: string; revision?: number; proposal: Proposal }>('/api/packs', body),
   importPack: (project: string) =>
     post<{ id: string; revision: number; report: { name: string; source_version: string; unmatched_files: string[]; override_files: number; lockfile: Lockfile } }>(
       '/api/packs/import',
