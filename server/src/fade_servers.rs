@@ -132,6 +132,8 @@ async fn list_servers(state: &AppState) -> Outcome {
             "minecraft": server.game_version, "loader": server.loader, "pack_id": server.pack_id, "revision": server.revision,
             "newer_revision": newest.filter(|newest| Some(*newest) > server.revision),
             "preview_of": server.preview_of, "autofix": server.autofix,
+            "sleeps_after_minutes_empty": server.sleep_after_minutes, "asleep": server.asleep,
+            "empty_since": status.empty_since,
         }));
     }
     said(json!({ "servers": listed }))

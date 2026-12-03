@@ -30,6 +30,8 @@ pub struct Countdown {
 
 /// start (or start again) with the server's current settings, and let autofix watch it
 pub async fn start(state: &AppState, server: &Server) -> AppResult<()> {
+    // a sleeping server's stand-in holds the port; it lets go first
+    crate::sleep::wake_for_start(state, &server.id).await;
     state.hosting.launch(server).await?;
     crate::autofix::watch(state.clone(), server.id.clone());
     Ok(())

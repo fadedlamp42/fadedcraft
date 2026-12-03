@@ -170,8 +170,9 @@ pub async fn start_preview(state: &AppState, server: &Server, target: Option<i64
     preview.revision = Some(target.number);
     preview.java_tag = server.java_tag.clone();
     preview.preview_of = Some(server.id.clone());
-    // a preview is thrown away; its world is a copy and needs no backups of its own
+    // a preview is thrown away; its world is a copy and needs no backups of its own, and it is for looking at, so it never sleeps
     preview.backup_interval_hours = 0;
+    preview.sleep_after_minutes = 0;
     let live = state.hosting.status(&server.id).await.phase == Phase::Ready;
     if live {
         let _ = crate::lifecycle::command(state, server, "save-off").await;

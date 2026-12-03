@@ -249,6 +249,19 @@ pub struct Server {
     /// to try a newer pack revision without touching the real thing
     #[serde(default)]
     pub preview_of: Option<String>,
+    /// minutes with nobody on before it goes to sleep (stops, freeing its memory, and wakes when someone joins); 0 never
+    #[serde(default = "thirty_minutes")]
+    pub sleep_after_minutes: u32,
+    /// sleeping right now: no container, fadedcraft answers on its port
+    #[serde(default)]
+    pub asleep: bool,
+    /// how long its last start took from container to "Done", which decides whether a join can be held while it wakes
+    #[serde(default)]
+    pub wake_seconds: Option<f64>,
+}
+
+fn thirty_minutes() -> u32 {
+    30
 }
 
 fn always() -> bool {
@@ -278,6 +291,9 @@ impl Server {
             backup_interval_hours: 6,
             rcon_password: short_id() + &short_id(),
             preview_of: None,
+            sleep_after_minutes: 30,
+            asleep: false,
+            wake_seconds: None,
         }
     }
 

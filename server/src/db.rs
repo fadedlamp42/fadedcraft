@@ -51,6 +51,9 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("servers", "backup_interval_hours", "INTEGER NOT NULL DEFAULT 6"),
     ("servers", "rcon_password", "TEXT NOT NULL DEFAULT ''"),
     ("servers", "preview_of", "TEXT"),
+    ("servers", "sleep_after_minutes", "INTEGER NOT NULL DEFAULT 30"),
+    ("servers", "asleep", "INTEGER NOT NULL DEFAULT 0"),
+    ("servers", "wake_seconds", "REAL"),
     ("packs", "hint_memory", "TEXT"),
     ("packs", "hint_java_tag", "TEXT"),
 ];

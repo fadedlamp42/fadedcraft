@@ -143,6 +143,7 @@ async fn delete_server(State(state): State<AppState>, Path(id): Path<String>) ->
         crate::upgrade::end_preview(&state, &preview).await?;
     }
     state.hosting.set_scheduled(&id, None).await;
+    crate::sleep::release_port(&id).await;
     state.hosting.remove(&id).await?;
     state.database.delete_server(&id)?;
     Ok(Json(json!({ "deleted": true, "backups_kept_in": crate::backups::directory(&state, &id) })))

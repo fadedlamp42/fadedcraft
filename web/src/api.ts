@@ -2,7 +2,10 @@
 
 export type Loader = 'vanilla' | 'fabric' | 'quilt' | 'forge' | 'neoforge' | 'paper'
 export type Side = 'required' | 'optional' | 'unsupported' | 'unknown'
-export type Phase = 'preparing' | 'installing' | 'starting' | 'ready' | 'crashed' | 'stopped'
+export type Phase = 'preparing' | 'installing' | 'starting' | 'ready' | 'crashed' | 'stopped' | 'sleeping'
+
+/** a server not running anything right now (sleeping ones wake on a join) */
+export const isDown = (phase: Phase) => phase === 'stopped' || phase === 'crashed' || phase === 'sleeping'
 
 export const MOD_LOADERS: Loader[] = ['fabric', 'neoforge', 'forge', 'quilt']
 export const SERVER_LOADERS: Loader[] = ['vanilla', 'paper', 'fabric', 'neoforge', 'forge', 'quilt']
@@ -200,6 +203,10 @@ export interface Server {
   backup_interval_hours: number
   /** set on a preview: the real server whose world this copies */
   preview_of: string | null
+  /** minutes empty before it sleeps (stops and wakes on a join); 0 never */
+  sleep_after_minutes: number
+  asleep: boolean
+  wake_seconds: number | null
 }
 
 export interface ServerStatus {
@@ -215,6 +222,9 @@ export interface ServerStatus {
   restart_needed: boolean
   repairs: string[]
   generation: number
+  /** when the last player left; null while someone plays */
+  empty_since: string | null
+  ready_after_seconds: number | null
 }
 
 export interface DescribedServer {
@@ -251,7 +261,7 @@ export interface Setting {
 }
 
 export interface ServerSettings {
-  settings: { name: string; memory: string; java_tag: string | null; java_default: string; autofix: boolean; backup_interval_hours: number }
+  settings: { name: string; memory: string; java_tag: string | null; java_default: string; autofix: boolean; backup_interval_hours: number; sleep_after_minutes: number }
   memory_options: string[]
   java_options: string[]
   schema: Setting[]

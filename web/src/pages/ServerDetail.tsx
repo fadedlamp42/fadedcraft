@@ -6,7 +6,7 @@ import { clsx } from 'clsx'
 import { Copy, Trash2, Users } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, type Phase } from '../api'
+import { api, isDown, type Phase } from '../api'
 import ServerDiagnoses, { Repairs } from '../components/server/Diagnoses'
 import RestartControl, { ScheduledBanner } from '../components/server/RestartControl'
 import ServerBackups from '../components/server/ServerBackups'
@@ -50,7 +50,7 @@ export default function ServerDetail() {
   if (!described.data) return <div className="text-zinc-500">Loading…</div>
   const { server, status, addresses, diagnoses } = described.data
   const reached = STEPS.findIndex((step) => step.phase === status.phase)
-  const running = !['stopped', 'crashed'].includes(status.phase)
+  const running = !isDown(status.phase)
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-4">

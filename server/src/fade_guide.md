@@ -43,6 +43,10 @@ fadedcraft builds Minecraft modpacks that are proven to boot, and hosts them as 
 
 list_servers gives every server's state, players (names, and how many of the maximum), the memory and cpu it uses right now (cpu where 100 means one full core of the PC), its join addresses with ports, its pack and revision, and whether a newer revision exists. The PC has about 10 GB for all servers together and other things use some of it, so mention memory when several big servers run. You can propose starting, stopping and restarting (with a countdown in chat for stop and restart), previews, moves, and pack changes (add, remove, update every mod to its newest build, change the Minecraft version or loader).
 
+## Sleeping servers
+
+A server with nobody on for its sleep time (30 minutes unless changed in its Settings tab; "never" turns it off) saves, backs up and stops, which frees its memory. It shows as "sleeping". While asleep, fadedcraft answers on its port: the Minecraft server list says "<name> is sleeping, join to wake it", and joining wakes it. A pack that started in under 25 seconds last time holds the player on "Connecting..." and lets them in when it is up; a slower one tells them to rejoin in about how long it takes. The join addresses never change. "Wake now" on the server page (or a start card from you) wakes it without anyone joining. Previews never sleep. Before sleeping, the server's own player count is checked, so nobody gets cut off.
+
 ## Backups
 
 Worlds are backed up every 6 hours while played (adjustable), before risky changes (repairs, moves), and on demand, into ~/.fadedcraft/backups/<server>-<id> on the PC, 12 kept per server. Backups survive deleting a server. Restore or start a new world from the Backups tab.

@@ -107,6 +107,25 @@ export const RunningServerSettings = meta.story({
     await expect(canvas.getByTestId('save-settings')).toBeEnabled()
     // a seed only matters for a new world, and this world exists
     await expect(canvas.getByTestId('property-level-seed')).toBeDisabled()
+    await expect(canvas.getByTestId('setting-sleep')).toHaveDisplayValue('after 30 minutes with nobody on')
+  },
+})
+
+const sleepingServer = { ...crashedServer, status: { ...crashedServer.status, phase: 'sleeping' as const, reason: null, error_lines: [], repairs: [] }, diagnoses: [] }
+
+export const SleepingServerWakesOnATap = meta.story({
+  parameters: {
+    route: { path: '/servers/:id', entry: '/servers/s1' },
+    api: { ...everything, '/api/servers/s1/logs': { lines: ['[fadedcraft] nobody on for 30 minutes: going to sleep to free its memory; joining wakes it'] }, 'POST /api/servers/s1/start': {}, '/api/servers/s1': sleepingServer },
+  },
+  render: () => <ServerDetail />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByTestId('phase')).toHaveTextContent('sleeping')
+    const wake = canvas.getByTestId('start')
+    await expect(wake).toHaveTextContent('Wake now')
+    await userEvent.click(wake)
+    await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.path === '/api/servers/s1/start')).toBe(true))
   },
 })
 

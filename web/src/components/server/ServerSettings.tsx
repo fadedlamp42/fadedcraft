@@ -135,6 +135,17 @@ export default function ServerSettings({ serverId }: { serverId: string }) {
             ))}
           </select>
         </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-sm text-zinc-200">Sleep when empty</span>
+          <select className={selectClass} value={current.sleep_after_minutes} onChange={(event) => setSettings({ ...settings, sleep_after_minutes: Number(event.target.value) })} data-testid="setting-sleep">
+            {[0, 10, 30, 60, 120].map((minutes) => (
+              <option key={minutes} value={minutes}>
+                {minutes === 0 ? 'never' : `after ${minutes} minutes with nobody on`}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-zinc-500">Sleeping stops it to free memory; joining wakes it (instantly for fast packs, a rejoin for slow ones).</span>
+        </label>
         <label className="flex items-start gap-2 md:col-span-2">
           <input type="checkbox" className="mt-1" checked={current.autofix} onChange={(event) => setSettings({ ...settings, autofix: event.target.checked })} data-testid="setting-autofix" />
           <span className="text-sm text-zinc-300">

@@ -46,6 +46,10 @@ pub struct Status {
     pub repairs: Vec<String>,
     /// bumps on every launch; a log follower from an older launch never writes into a newer one
     pub generation: u64,
+    /// rfc3339 moment the last player left (or it became ready with nobody on); None while someone plays
+    pub empty_since: Option<String>,
+    /// seconds from this launch to "Done", measured by fadedcraft (includes the container and install)
+    pub ready_after_seconds: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -64,6 +68,8 @@ pub struct Runtime {
     pub stopping: bool,
     /// keys of every fix autofix has applied since the person last started it by hand
     pub tried_fixes: Vec<String>,
+    /// when this launch began, for measuring how long a wake takes
+    launched_at: Option<std::time::Instant>,
     /// lines still to keep after a fatal one: loaders print the specifics
     /// (which mod, which version range) on the lines that follow
     context_after_fatal: usize,
@@ -85,11 +91,14 @@ impl Runtime {
                 restart_needed: false,
                 repairs: vec![],
                 generation: 0,
+                empty_since: None,
+                ready_after_seconds: None,
             },
             log: VecDeque::new(),
             lines: broadcast::channel(1024).0,
             stopping: false,
             tried_fixes: vec![],
+            launched_at: None,
             context_after_fatal: 0,
         }
     }
@@ -103,6 +112,7 @@ impl Runtime {
         next.tried_fixes = std::mem::take(&mut self.tried_fixes);
         next.status.repairs = std::mem::take(&mut self.status.repairs);
         next.status.generation = self.status.generation + 1;
+        next.launched_at = Some(std::time::Instant::now());
         *self = next;
     }
 
@@ -126,6 +136,10 @@ impl Runtime {
             Observation::Ready { boot_seconds } => {
                 self.status.phase = Phase::Ready;
                 self.status.boot_seconds = Some(boot_seconds);
+                self.status.ready_after_seconds = self.launched_at.map(|launched| launched.elapsed().as_secs_f64());
+                if self.status.players.is_empty() {
+                    self.status.empty_since = Some(chrono::Utc::now().to_rfc3339());
+                }
             }
             Observation::Fatal { reason } if self.status.phase != Phase::Ready || line.contains("crash report") => {
                 self.status.phase = Phase::Crashed;
@@ -142,6 +156,7 @@ impl Runtime {
                     players.remove(&name);
                 }
                 self.status.players = players.into_iter().collect();
+                self.status.empty_since = if self.status.players.is_empty() { Some(chrono::Utc::now().to_rfc3339()) } else { None };
             }
             _ => {}
         }
@@ -304,6 +319,10 @@ impl Hosting {
         self.runtime(server_id).await.lock().await.status.scheduled = scheduled;
     }
 
+    pub async fn set_phase(&self, server_id: &str, phase: Phase) {
+        self.runtime(server_id).await.lock().await.status.phase = phase;
+    }
+
     pub async fn mark_restart_needed(&self, server_id: &str) {
         self.runtime(server_id).await.lock().await.status.restart_needed = true;
     }
@@ -394,6 +413,9 @@ mod tests {
         runtime.observe("[Server thread/INFO]: Alex joined the game".into());
         runtime.observe("[Server thread/INFO]: Steve left the game".into());
         assert_eq!(runtime.status.players, vec!["Alex".to_string()]);
+        assert!(runtime.status.empty_since.is_none(), "Alex is still on");
+        runtime.observe("[Server thread/INFO]: Alex left the game".into());
+        assert!(runtime.status.empty_since.is_some(), "the empty clock starts when the last player leaves");
     }
 
     #[test]

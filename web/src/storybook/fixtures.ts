@@ -98,8 +98,8 @@ export const verifiedPack: Pack = {
 }
 
 export const crashedServer: DescribedServer = {
-  server: { id: 's1', name: 'Cozy Survival r6', pack_id: 'p2', revision: 6, game_version: '1.21.1', loader: 'fabric', port: 25565, memory: '3G', created_at: '2026-12-01T18:48:00Z', ephemeral: false, java_tag: null, autofix: true, backup_interval_hours: 6, preview_of: null },
-  status: { phase: 'crashed', boot_seconds: null, reason: 'fabric found incompatible mods', players: [], ping: null, error_lines: ['[main/ERROR]: Incompatible mods found!'], loaded_mods: [], exit_code: 1, scheduled: null, restart_needed: false, repairs: ['autofix: install Balm on servers again (from r2) -> r3'], generation: 2 },
+  server: { id: 's1', name: 'Cozy Survival r6', pack_id: 'p2', revision: 6, game_version: '1.21.1', loader: 'fabric', port: 25565, memory: '3G', created_at: '2026-12-01T18:48:00Z', ephemeral: false, java_tag: null, autofix: true, backup_interval_hours: 6, preview_of: null, sleep_after_minutes: 30, asleep: false, wake_seconds: 12.5 },
+  status: { phase: 'crashed', boot_seconds: null, reason: 'fabric found incompatible mods', players: [], ping: null, error_lines: ['[main/ERROR]: Incompatible mods found!'], loaded_mods: [], exit_code: 1, scheduled: null, restart_needed: false, repairs: ['autofix: install Balm on servers again (from r2) -> r3'], generation: 2, empty_since: null, ready_after_seconds: null },
   address: '100.64.0.15:25565',
   addresses: [
     { label: 'Tailscale', address: '100.64.0.15:25565' },
@@ -116,7 +116,7 @@ export const onlineServer: DescribedServer = {
 }
 
 export const settings: ServerSettings = {
-  settings: { name: 'Vanilla 1.21.1', memory: '3G', java_tag: null, java_default: 'java21', autofix: true, backup_interval_hours: 6 },
+  settings: { name: 'Vanilla 1.21.1', memory: '3G', java_tag: null, java_default: 'java21', autofix: true, backup_interval_hours: 6, sleep_after_minutes: 30 },
   memory_options: ['2G', '3G', '4G', '6G', '8G'],
   java_options: ['java8', 'java11', 'java17', 'java21', 'java25'],
   schema: [

@@ -51,6 +51,7 @@ async fn get_settings(State(state): State<AppState>, Path(id): Path<String>) -> 
             "java_default": crate::docker::java_tag(&server.game_version),
             "autofix": server.autofix,
             "backup_interval_hours": server.backup_interval_hours,
+            "sleep_after_minutes": server.sleep_after_minutes,
         },
         "memory_options": MEMORY_STEPS,
         "java_options": JAVA_TAGS.iter().map(|(_, tag)| tag).collect::<Vec<_>>(),
@@ -93,6 +94,7 @@ struct SettingsBody {
     java_tag: Option<String>,
     autofix: Option<bool>,
     backup_interval_hours: Option<u32>,
+    sleep_after_minutes: Option<u32>,
     #[serde(default)]
     properties: Vec<(String, String)>,
     #[serde(flatten)]
@@ -122,6 +124,9 @@ async fn save_settings(State(state): State<AppState>, Path(id): Path<String>, Js
     }
     if let Some(hours) = body.backup_interval_hours {
         server.backup_interval_hours = hours.min(24 * 7);
+    }
+    if let Some(minutes) = body.sleep_after_minutes {
+        server.sleep_after_minutes = minutes.min(24 * 60);
     }
     if !body.properties.is_empty() {
         let path = state.hosting.data_directory(&id).join("server.properties");

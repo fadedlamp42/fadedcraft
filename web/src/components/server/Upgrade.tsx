@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowUpCircle, Copy, Eye, MapPin, PackageMinus, PackagePlus, RefreshCw, Users } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, type DescribedServer } from '../../api'
+import { api, isDown, type DescribedServer } from '../../api'
 import { Badge, Button, Card, PhaseBadge, selectClass, useToast } from '../../ui'
 import { upgradeApi, type Leaving, type UpgradePlan } from '../../upgradeApi'
 
@@ -82,7 +82,7 @@ function PreviewCard({ previewId, server, booted }: { previewId: string; server:
   const toast = useToast()
   const queryClient = useQueryClient()
   const preview = useQuery({ queryKey: ['server', previewId], queryFn: () => api.server(previewId), refetchInterval: 3000 })
-  const running = !['stopped', 'crashed'].includes(server.status.phase)
+  const running = !isDown(server.status.phase)
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['upgrade', server.server.id] })
     queryClient.invalidateQueries({ queryKey: ['servers'] })

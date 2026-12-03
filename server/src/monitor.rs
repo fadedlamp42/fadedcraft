@@ -24,6 +24,8 @@ pub enum Phase {
     /// a fatal error was logged or the process exited before ready
     Crashed,
     Stopped,
+    /// stopped to free its memory after nobody was on; fadedcraft answers on its port and wakes it on a join
+    Sleeping,
 }
 
 #[derive(Clone, Debug, PartialEq)]

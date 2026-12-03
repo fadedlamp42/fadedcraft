@@ -4,7 +4,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Play, RotateCw, Square, Timer, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { api, type DescribedServer } from '../../api'
+import { api, isDown, type DescribedServer } from '../../api'
 import { Button, Card, useToast } from '../../ui'
 import CountdownPicker, { useCountdown } from '../CountdownPicker'
 
@@ -46,7 +46,7 @@ export default function RestartControl({ described }: { described: DescribedServ
   const id = described.server.id
   const [countdown, setCountdown] = useCountdown()
   const [open, setOpen] = useState<'restart' | 'stop' | null>(null)
-  const running = !['stopped', 'crashed'].includes(described.status.phase)
+  const running = !isDown(described.status.phase)
   const refresh = () => {
     setOpen(null)
     queryClient.invalidateQueries({ queryKey: ['server', id] })
@@ -59,7 +59,7 @@ export default function RestartControl({ described }: { described: DescribedServ
   if (!running)
     return (
       <Button data-testid="start" variant="primary" busy={start.isPending} onClick={() => start.mutate()}>
-        <Play className="size-4" /> Start
+        <Play className="size-4" /> {described.status.phase === 'sleeping' ? 'Wake now' : 'Start'}
       </Button>
     )
   return (

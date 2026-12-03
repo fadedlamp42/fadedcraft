@@ -34,12 +34,14 @@ mod mrpack;
 mod ping;
 mod properties;
 mod resolve;
+mod sleep;
 mod state;
 mod summary;
 mod targets;
 mod trials;
 mod upgrade;
 mod verify;
+mod wake;
 mod world_scan;
 
 use std::time::Duration;
@@ -110,6 +112,8 @@ async fn main() -> anyhow::Result<()> {
         }
     }
     backups::spawn_scheduler(state.clone());
+    sleep::resume_sleepers(&state).await;
+    sleep::spawn_supervisor(state.clone());
 
     let web = ServeDir::new(&config.web_directory).fallback(ServeFile::new(config.web_directory.join("index.html")));
     let app = Router::new()

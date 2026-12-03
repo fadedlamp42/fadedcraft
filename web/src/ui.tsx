@@ -102,13 +102,14 @@ export function SideBadges({ client, server }: { client: Side | string; server: 
   )
 }
 
-const PHASE: Record<Phase, { tone: 'neutral' | 'green' | 'amber' | 'red' | 'sky'; label: string }> = {
+const PHASE: Record<Phase, { tone: 'neutral' | 'green' | 'amber' | 'red' | 'sky' | 'violet'; label: string }> = {
   preparing: { tone: 'sky', label: 'preparing' },
   installing: { tone: 'amber', label: 'installing' },
   starting: { tone: 'amber', label: 'starting' },
   ready: { tone: 'green', label: 'online' },
   crashed: { tone: 'red', label: 'crashed' },
   stopped: { tone: 'neutral', label: 'stopped' },
+  sleeping: { tone: 'violet', label: 'sleeping' },
 }
 
 export function PhaseBadge({ phase, testId }: { phase: Phase; testId?: string }) {

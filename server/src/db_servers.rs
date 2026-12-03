@@ -8,7 +8,7 @@ use crate::db::{json_error, Database};
 use crate::model::{now, Server};
 
 const SERVER_COLUMNS: &str = "id, name, pack_id, revision, game_version, loader, port, memory, created_at, ephemeral,
-     java_tag, autofix, backup_interval_hours, rcon_password, preview_of";
+     java_tag, autofix, backup_interval_hours, rcon_password, preview_of, sleep_after_minutes, asleep, wake_seconds";
 
 /// one saved change to a server's config file, kept so any edit can be undone
 #[derive(Clone, Debug, Serialize)]
@@ -24,7 +24,7 @@ impl Database {
     pub fn insert_server(&self, server: &Server) -> rusqlite::Result<()> {
         self.with(|c| {
             c.execute(
-                &format!("INSERT INTO servers ({SERVER_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"),
+                &format!("INSERT INTO servers ({SERVER_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)"),
                 params![
                     server.id,
                     server.name,
@@ -41,6 +41,9 @@ impl Database {
                     server.backup_interval_hours,
                     server.rcon_password,
                     server.preview_of,
+                    server.sleep_after_minutes,
+                    server.asleep,
+                    server.wake_seconds,
                 ],
             )
             .map(|_| ())
@@ -52,7 +55,8 @@ impl Database {
         self.with(|c| {
             c.execute(
                 "UPDATE servers SET name = ?2, pack_id = ?3, revision = ?4, game_version = ?5, loader = ?6, port = ?7,
-                 memory = ?8, java_tag = ?9, autofix = ?10, backup_interval_hours = ?11, rcon_password = ?12
+                 memory = ?8, java_tag = ?9, autofix = ?10, backup_interval_hours = ?11, rcon_password = ?12,
+                 sleep_after_minutes = ?13, asleep = ?14, wake_seconds = ?15
                  WHERE id = ?1",
                 params![
                     server.id,
@@ -67,6 +71,9 @@ impl Database {
                     server.autofix,
                     server.backup_interval_hours,
                     server.rcon_password,
+                    server.sleep_after_minutes,
+                    server.asleep,
+                    server.wake_seconds,
                 ],
             )
             .map(|_| ())
@@ -170,6 +177,9 @@ fn server_from_row(row: &rusqlite::Row) -> rusqlite::Result<Server> {
         backup_interval_hours: row.get(12)?,
         rcon_password: row.get(13)?,
         preview_of: row.get(14)?,
+        sleep_after_minutes: row.get(15)?,
+        asleep: row.get(16)?,
+        wake_seconds: row.get(17)?,
     })
 }
 
