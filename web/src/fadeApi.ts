@@ -3,6 +3,7 @@
 // applying a card goes through the app's normal routes (api.commit, api.saveSettings).
 
 import { post, request } from './api'
+import type { DriveStep } from './fadeDrive'
 
 export interface FadeStatus {
   enabled: boolean
@@ -17,6 +18,8 @@ export interface FadeStatus {
 export type FadeCard =
   | { kind: 'pack_change'; pack_id: string; reason: string; edit: { add: string[]; remove: string[]; message: string | null }; added: string[]; removed: string[] }
   | { kind: 'server_settings'; server_id: string; server_name: string; reason: string; properties: [string, string][] }
+  | { kind: 'bundle_change'; bundle_id: string | null; name: string; description: string; project_ids: string[]; added: string[]; removed: string[]; reason: string }
+  | { kind: 'drive'; steps: DriveStep[] }
 
 export interface FadeTurn {
   conversation_id: string
@@ -31,6 +34,7 @@ export type FadeMessage = { role: 'user' | 'assistant'; content: string } | { ro
 export const fadeApi = {
   status: () => request<FadeStatus>('/api/fade'),
   setEnabled: (enabled: boolean) => request<FadeStatus>('/api/fade', { method: 'PUT', body: JSON.stringify({ enabled }) }),
-  chat: (message: string, conversationId: string | null, page: string) => post<FadeTurn>('/api/fade/chat', { message, conversation_id: conversationId, page }),
+  chat: (message: string, conversationId: string | null, page: string, screen: { target: string; label: string }[] = []) =>
+    post<FadeTurn>('/api/fade/chat', { message, conversation_id: conversationId, page, screen }),
   conversation: (id: string) => request<{ messages: FadeMessage[] }>(`/api/fade/conversations/${id}`),
 }

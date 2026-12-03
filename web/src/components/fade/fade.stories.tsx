@@ -7,7 +7,8 @@ import Settings from '../../pages/Settings'
 import { requests } from '../../storybook/mockApi'
 import { atPhoneSize, expectPhoneFriendly } from '../../storybook/phone'
 import type { FadeStatus, FadeTurn } from '../../fadeApi'
-import FadeChat from './FadeChat'
+import { isAllowedClick, isAllowedPath, screenSnapshot } from '../../fadeDrive'
+import FadeChat, { faceFor } from './FadeChat'
 import FadeCorner from './FadeCorner'
 import FadeGhost, { nextParticleKind } from './FadeGhost'
 import { poses, type Pose } from './sprite'
@@ -135,5 +136,109 @@ export const TheAiSwitch = meta.story({
     await userEvent.click(toggle)
     await waitFor(() => expect(requests.find((request) => request.method === 'PUT' && request.path === '/api/fade')?.body).toEqual({ enabled: false }))
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'))
+  },
+})
+
+/** a stand-in page with things Fade may and may not press */
+function PageWithTabs() {
+  return (
+    <div className="flex gap-3 p-6">
+      <button data-testid="tab-summary" onClick={(event) => (event.currentTarget.dataset.pressed = 'yes')}>
+        Summary
+      </button>
+      <button data-testid="save-settings" onClick={(event) => (event.currentTarget.dataset.pressed = 'yes')}>
+        Save
+      </button>
+    </div>
+  )
+}
+
+const driving = (steps: object[]): FadeTurn => ({ conversation_id: 'c2', reply: "Ooh, let me show you! :D", mood: 'ok', cards: [{ kind: 'drive', steps } as FadeTurn['cards'][number]], spent_today_usd: 0.001 })
+
+export const HeFloatsOverAndClicks = meta.story({
+  parameters: { api: { '/api/fade': awake, '/api/fade/conversations': { messages: [{ role: 'user', content: 'show me the summary' }, { role: 'assistant', content: 'Ooh, let me show you! :D' }] }, 'POST /api/fade/chat': driving([{ click: 'tab-summary', say: 'Summary is here!' }]) } },
+  render: () => (
+    <>
+      <PageWithTabs />
+      <FadeCorner />
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    localStorage.removeItem('fade-conversation')
+    const canvas = within(canvasElement)
+    // the snapshot he is sent names what he may press, and nothing he may not
+    await expect(screenSnapshot().map((item) => item.target)).toContain('tab-summary')
+    await expect(screenSnapshot().map((item) => item.target)).not.toContain('save-settings')
+    await userEvent.click(await canvas.findByTestId('fade'))
+    await userEvent.type(await canvas.findByTestId('fade-input', {}, { timeout: 3000 }), 'show me the summary')
+    await userEvent.click(canvas.getByTestId('fade-send'))
+    // the chat closes, he flies to the tab, spins, and presses it
+    await waitFor(() => expect(canvas.getByTestId('fade').dataset.driving).toBe('true'), { timeout: 3000 })
+    await waitFor(() => expect(canvas.getByTestId('fade-ghost').querySelector('[data-motion]')?.getAttribute('data-motion')).toBe('spin'), { timeout: 4000 })
+    await waitFor(() => expect(canvas.getByTestId('tab-summary').dataset.pressed).toBe('yes'), { timeout: 6000 })
+    await expect(await canvas.findByText(/Here you go/, {}, { timeout: 4000 })).toBeInTheDocument()
+  },
+})
+
+export const HeWillNotPressSave = meta.story({
+  parameters: { api: { '/api/fade': awake, '/api/fade/conversations': { messages: [] }, 'POST /api/fade/chat': driving([{ click: 'save-settings' }]) } },
+  render: () => (
+    <>
+      <PageWithTabs />
+      <FadeCorner />
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    localStorage.removeItem('fade-conversation')
+    await expect(isAllowedClick('save-settings')).toBe(false)
+    await expect(isAllowedPath('//evil.example')).toBe(false)
+    await expect(isAllowedPath('/packs/p1')).toBe(true)
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByTestId('fade'))
+    await userEvent.type(await canvas.findByTestId('fade-input', {}, { timeout: 3000 }), 'save it')
+    await userEvent.click(canvas.getByTestId('fade-send'))
+    // even if the model asked, the page refuses: saving stays with the person
+    await expect(await canvas.findByText(/not allowed to press save-settings/, {}, { timeout: 5000 })).toBeInTheDocument()
+    await expect(canvas.getByTestId('save-settings').dataset.pressed).toBeUndefined()
+  },
+})
+
+export const EmoticonsBecomeFaces = meta.story({
+  parameters: { api: { 'POST /api/fade/chat': { ...proposing, cards: [], reply: 'Found it ;)' } } },
+  render: () => <FadeChat onClose={() => {}} />,
+  play: async ({ canvasElement }) => {
+    localStorage.removeItem('fade-conversation')
+    await expect(faceFor('yay :D')).toBe('grin')
+    await expect(faceFor('meow :3')).toBe('catFace')
+    await expect(faceFor('plain words')).toBeNull()
+    const canvas = within(canvasElement)
+    await userEvent.type(canvas.getByTestId('fade-input'), 'find it')
+    await userEvent.click(canvas.getByTestId('fade-send'))
+    await waitFor(() => expect(canvas.getAllByTestId('fade-ghost')[0].dataset.pose).toBe('wink'))
+  },
+})
+
+export const HeProposesABundle = meta.story({
+  parameters: {
+    api: {
+      'POST /api/fade/chat': {
+        ...proposing,
+        reply: 'A Creatures bundle, coming up :3',
+        cards: [{ kind: 'bundle_change', bundle_id: null, name: 'Creatures', description: '', project_ids: ['am', 'naturalist'], added: ["Alex's Mobs", 'Naturalist'], removed: [], reason: 'Animals for every pack' }],
+      },
+      'POST /api/bundles': { id: 'b1', name: 'Creatures', description: '', created_at: '', mods: [], used_by: [] },
+    },
+  },
+  render: () => <FadeChat onClose={() => {}} />,
+  play: async ({ canvasElement }) => {
+    localStorage.removeItem('fade-conversation')
+    const canvas = within(canvasElement)
+    await userEvent.type(canvas.getByTestId('fade-input'), 'make me a creatures bundle')
+    await userEvent.click(canvas.getByTestId('fade-send'))
+    const card = await canvas.findByTestId('fade-card-bundle_change')
+    await expect(card).toHaveTextContent('New bundle Creatures')
+    await expect(requests.some((request) => request.method === 'POST' && request.path === '/api/bundles')).toBe(false)
+    await userEvent.click(within(card).getByTestId('fade-apply'))
+    await waitFor(() => expect(requests.find((request) => request.method === 'POST' && request.path === '/api/bundles')?.body).toEqual({ name: 'Creatures', description: '', project_ids: ['am', 'naturalist'] }))
   },
 })

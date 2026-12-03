@@ -49,6 +49,16 @@ pub fn definitions() -> Value {
         tool("propose_pack_change", "Propose adding and/or removing mods in a pack. Nothing changes until the person taps Apply. Use modrinth project ids or slugs from search_mods / get_pack.",
             json!({ "pack_id": id("pack id"), "add": ids("projects to add"), "remove": ids("project ids to remove"), "reason": id("one short sentence the person will read") }), &["pack_id", "reason"]),
         tool("list_bundles", "Every bundle (reusable set of mods): name, its mods, and which packs use it.", json!({}), &[]),
+        tool("propose_bundle_change", "Propose a new bundle (leave bundle_id empty and give a name) or changes to an existing one (add/remove mods, rename). Nothing changes until the person taps Apply.",
+            json!({ "bundle_id": id("existing bundle id from list_bundles, or empty for a new bundle"), "name": id("name for a new bundle, or a new name"), "description": id("optional one line"),
+                "add": ids("modrinth project ids or slugs to add"), "remove": ids("project ids to take out"), "reason": id("one short sentence the person will read") }), &["reason"]),
+        tool("drive_ui", "Move around the app for the person: go to a page, click tabs, links and close buttons, type into search boxes. You float to each thing before using it. \
+Only navigation: it can open and close things but never save, delete, start or stop (those stay with the person). Targets come from the on-screen list or the guide.",
+            json!({ "steps": { "type": "array", "description": "in order, at most 8", "items": { "type": "object", "properties": {
+                "go_to": id("a path like /packs, /packs/<id>, /bundles/<id>, /servers/<id>, /discover?mod=<slug>, /settings"),
+                "click": id("a target, e.g. tab-summary, server-tab-console, drawer-close, open-<slug>"),
+                "type_into": id("a search box target: search or bundle-search"), "text": id("what to type"),
+                "say": id("a few words shown in his speech bubble") } } } }), &["steps"]),
         tool("list_servers", "Every hosted server: id, name, state (online, crashed...), players online, which pack revision it runs.", json!({}), &[]),
         tool("explain_server", "Why a server is not running: fadedcraft's diagnoses in plain words, with the fixes it knows.", json!({ "server_id": id("server id") }), &["server_id"]),
         tool("propose_server_settings", "Propose server.properties changes (difficulty, pvp, gamemode, max-players, view-distance, spawn-protection, motd, hardcore...). Nothing changes until the person taps Apply.",
@@ -89,6 +99,54 @@ struct ServerSettingsArgs {
     reason: String,
 }
 
+#[derive(Deserialize)]
+struct BundleChangeArgs {
+    bundle_id: Option<String>,
+    name: Option<String>,
+    description: Option<String>,
+    #[serde(default)]
+    add: Vec<String>,
+    #[serde(default)]
+    remove: Vec<String>,
+    reason: String,
+}
+
+#[derive(Deserialize, serde::Serialize, Default, Debug, PartialEq)]
+pub struct DriveStep {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub go_to: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub click: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub type_into: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub say: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct DriveArgs {
+    steps: Vec<DriveStep>,
+}
+
+/// pages Fade may go to (the app's routes), optionally opening a mod's page with ?mod=
+pub fn is_allowed_path(path: &str) -> bool {
+    regex::Regex::new(r"^/((packs|bundles|servers)(/[A-Za-z0-9_-]{1,40})?|discover|settings)?(\?mod=[A-Za-z0-9_-]{1,64})?$")
+        .expect("pattern")
+        .is_match(path)
+}
+
+/// what Fade may click: things that move around, open or close, never save, delete, start or stop.
+/// the web enforces the same list (src/fadeDrive.ts) before every click
+pub fn is_allowed_click(target: &str) -> bool {
+    regex::Regex::new(r"^(tab-[a-z]+|server-tab-[a-z]+|drawer-tab-[a-z]+|drawer-close|open-[A-Za-z0-9_-]+|term-[a-z_]+|new-pack|new-bundle|new-server|make-bundle|topbar-settings|fade-close)$")
+        .expect("pattern")
+        .is_match(target)
+}
+
+pub const TYPEABLE: &[&str] = &["search", "bundle-search"];
+
 fn parse<T: for<'a> Deserialize<'a>>(arguments: &str) -> Result<T, Outcome> {
     serde_json::from_str(arguments).map_err(|error| refused(format!("bad arguments: {error}")))
 }
@@ -114,6 +172,14 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
         },
         "list_servers" => list_servers(state).await,
         "list_bundles" => list_bundles(state),
+        "propose_bundle_change" => match parse::<BundleChangeArgs>(arguments) {
+            Ok(args) => propose_bundle_change(state, args).await,
+            Err(outcome) => Err(outcome),
+        },
+        "drive_ui" => match parse::<DriveArgs>(arguments) {
+            Ok(args) => drive_ui(args),
+            Err(outcome) => Err(outcome),
+        },
         "explain_server" => match parse::<ServerArgs>(arguments) {
             Ok(args) => explain_server(state, &args.server_id).await,
             Err(outcome) => Err(outcome),
@@ -226,6 +292,67 @@ fn list_bundles(state: &AppState) -> Result<Outcome, Outcome> {
         .collect::<Vec<_>>())))
 }
 
+async fn propose_bundle_change(state: &AppState, args: BundleChangeArgs) -> Result<Outcome, Outcome> {
+    let existing = match args.bundle_id.as_deref().filter(|id| !id.is_empty()) {
+        Some(id) => Some(state.database.bundle(id).ok().flatten().ok_or_else(|| refused(format!("no bundle {id}; call list_bundles")))?),
+        None => None,
+    };
+    let name = args.name.clone().filter(|name| !name.trim().is_empty()).or_else(|| existing.as_ref().map(|bundle| bundle.name.clone()));
+    let Some(name) = name.map(|name| name.trim().chars().take(60).collect::<String>()) else {
+        return Err(refused("a new bundle needs a name"));
+    };
+    if args.add.len() + args.remove.len() > MAX_MODS_PER_PROPOSAL * 2 {
+        return Err(refused(format!("at most {} mods per proposal; split it up", MAX_MODS_PER_PROPOSAL * 2)));
+    }
+    let current: Vec<String> = existing.as_ref().map(|bundle| bundle.mods.iter().map(|m| m.project_id.clone()).collect()).unwrap_or_default();
+    if let Some(stranger) = args.remove.iter().find(|id| !current.contains(id)) {
+        return Err(refused(format!("{stranger} is not in this bundle; use the ids from list_bundles")));
+    }
+    let added = crate::bundles::mods_for(state, &args.add).await.map_err(|error| refused(error.to_string()))?;
+    let added: Vec<_> = added.into_iter().filter(|entry| !current.contains(&entry.project_id)).collect();
+    let mut project_ids: Vec<String> = current.iter().filter(|id| !args.remove.contains(id)).cloned().collect();
+    project_ids.extend(added.iter().map(|entry| entry.project_id.clone()));
+    let renamed = existing.as_ref().is_some_and(|bundle| bundle.name != name);
+    if existing.is_some() && added.is_empty() && args.remove.is_empty() && !renamed {
+        return Err(refused("that changes nothing; the bundle already looks like that"));
+    }
+    let removed: Vec<String> = existing
+        .as_ref()
+        .map(|bundle| bundle.mods.iter().filter(|m| args.remove.contains(&m.project_id)).map(|m| m.title.clone()).collect())
+        .unwrap_or_default();
+    let description = args.description.clone().or_else(|| existing.as_ref().map(|bundle| bundle.description.clone())).unwrap_or_default();
+    let card = json!({
+        "kind": "bundle_change", "bundle_id": existing.as_ref().map(|bundle| bundle.id.clone()), "name": name, "description": description,
+        "project_ids": project_ids, "added": added.iter().map(|m| m.title.clone()).collect::<Vec<_>>(), "removed": removed, "reason": args.reason,
+    });
+    Ok(Outcome { for_model: json!({ "proposed": card["added"], "waiting_for": "the person to tap Apply" }).to_string(), card: Some(card) })
+}
+
+fn drive_ui(args: DriveArgs) -> Result<Outcome, Outcome> {
+    if args.steps.is_empty() || args.steps.len() > 8 {
+        return Err(refused("give between 1 and 8 steps"));
+    }
+    for step in &args.steps {
+        if let Some(path) = &step.go_to {
+            if !is_allowed_path(path) {
+                return Err(refused(format!("{path} is not a page in the app")));
+            }
+        }
+        if let Some(target) = &step.click {
+            if !is_allowed_click(target) {
+                return Err(refused(format!("you may not click {target}: only tabs, links, opening and closing; saving and deleting stay with the person")));
+            }
+        }
+        if let Some(target) = &step.type_into {
+            if !TYPEABLE.contains(&target.as_str()) {
+                return Err(refused(format!("you can only type into {}", TYPEABLE.join(" or "))));
+            }
+        }
+    }
+    let card = json!({ "kind": "drive", "steps": args.steps });
+    Ok(Outcome { for_model: json!({ "driving": "the app is doing these steps now, with you floating to each" }).to_string(), card: Some(card) })
+}
+
 async fn list_servers(state: &AppState) -> Result<Outcome, Outcome> {
     let servers = state.database.list_servers().map_err(|error| refused(error.to_string()))?;
     let mut listed = Vec::new();
@@ -275,4 +402,25 @@ fn propose_server_settings(state: &AppState, args: ServerSettingsArgs) -> Result
     apply_edits(&mut PropertiesFile::parse(""), &edits).map_err(|error| refused(error.to_string()))?;
     let card = json!({ "kind": "server_settings", "server_id": server.id, "server_name": server.name, "reason": args.reason, "properties": edits });
     Ok(Outcome { for_model: json!({ "proposed": edits, "waiting_for": "the person to tap Apply" }).to_string(), card: Some(card) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fade_may_move_around_but_never_save_delete_start_or_stop() {
+        for allowed in ["tab-summary", "server-tab-console", "drawer-close", "open-waystones", "new-bundle", "fade-close", "term-loader"] {
+            assert!(is_allowed_click(allowed), "{allowed}");
+        }
+        for refused in ["fade-apply", "save-settings", "move-server", "start", "stop", "approve-option", "use-bundle", "save-bundle", "commit", "tab-x; drop"] {
+            assert!(!is_allowed_click(refused), "{refused}");
+        }
+        for path in ["/", "/packs", "/packs/949d22b187", "/servers/18b08284a3", "/discover?mod=waystones", "/settings", "/bundles/ba0e26bc2c"] {
+            assert!(is_allowed_path(path), "{path}");
+        }
+        for path in ["https://evil.example", "/api/servers/1/stop", "//evil", "/packs/a/b", "/settings/x"] {
+            assert!(!is_allowed_path(path), "{path}");
+        }
+    }
 }

@@ -195,6 +195,147 @@ export const wisp: Frame = [
   '.c.',
 ]
 
+export const lookLeft: Frame = [
+  '.......oooooooo.......',
+  '.....oowwwwwwwwoo.....',
+  '....owwwwwwwwwwwwo....',
+  '...owhhwwwwwwwwwwwo...',
+  '...owhwwwwwwwwwwwwo...',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwkkwwwwkkwwwwwo..',
+  '..owwwkkwwwwkkwwwwwo..',
+  '..owwwpwwwwwwwwpwwwo..',
+  '..owwwwwwmmwwwwwwwwo..',
+  '.oowwwwwwwwwwwwwwwsoo.',
+  'owowwwwwwwwwwwwwwssowo',
+  '.oowwwwwwwwwwwwwwssoo.',
+  '..owwwwwwwwwwwwwwwso..',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwoowwwwoowwwwo..',
+  '...oooo..oooo..oooo...',
+]
+
+export const lookRight: Frame = [
+  '.......oooooooo.......',
+  '.....oowwwwwwwwoo.....',
+  '....owwwwwwwwwwwwo....',
+  '...owhhwwwwwwwwwwwo...',
+  '...owhwwwwwwwwwwwwo...',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwwkkwwwwkkwwwo..',
+  '..owwwwwkkwwwwkkwwwo..',
+  '..owwwpwwwwwwwwpwwwo..',
+  '..owwwwwwwwmmwwwwwwo..',
+  '.oowwwwwwwwwwwwwwwsoo.',
+  'owowwwwwwwwwwwwwwssowo',
+  '.oowwwwwwwwwwwwwwssoo.',
+  '..owwwwwwwwwwwwwwwso..',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwoowwwwoowwwwo..',
+  '...oooo..oooo..oooo...',
+]
+
+export const grin: Frame = [
+  '.......oooooooo.......',
+  '.....oowwwwwwwwoo.....',
+  '....owwwwwwwwwwwwo....',
+  '...owhhwwwwwwwwwwwo...',
+  '...owhwwwwwwwwwwwwo...',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwkkwwwwkkwwwwo..',
+  '..owwwwkkwwwwkkwwwwo..',
+  '..owwwpwwwwwwwwpwwwo..',
+  '..owwwwwwmmmmwwwwwwo..',
+  '.oowwwwwwmppmwwwwwsoo.',
+  'owowwwwwwwmmwwwwwssowo',
+  '.oowwwwwwwwwwwwwwssoo.',
+  '..owwwwwwwwwwwwwwwso..',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwoowwwwoowwwwo..',
+  '...oooo..oooo..oooo...',
+]
+
+export const wink: Frame = [
+  '.......oooooooo.......',
+  '.....oowwwwwwwwoo.....',
+  '....owwwwwwwwwwwwo....',
+  '...owhhwwwwwwwwwwwo...',
+  '...owhwwwwwwwwwwwwo...',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwwwwwwwkkwwwwo..',
+  '..owwwkkkkwwwkkwwwwo..',
+  '..owwwpwwwwwwwwpwwwo..',
+  '..owwwwwwwwmmwwwwwwo..',
+  '.oowwwwwwwwwwwwwwwsoo.',
+  'owowwwwwwwwwwwwwwssowo',
+  '.oowwwwwwwwwwwwwwssoo.',
+  '..owwwwwwwwwwwwwwwso..',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwoowwwwoowwwwo..',
+  '...oooo..oooo..oooo...',
+]
+
+export const catFace: Frame = [
+  '.......oooooooo.......',
+  '.....oowwwwwwwwoo.....',
+  '....owwwwwwwwwwwwo....',
+  '...owhhwwwwwwwwwwwo...',
+  '...owhwwwwwwwwwwwwo...',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwkkwwwwkkwwwwo..',
+  '..owwwwkkwwwwkkwwwwo..',
+  '..owwwpwwwwwwwwpwwwo..',
+  '..owwwwwmwmmwmwwwwwo..',
+  '.oowwwwwwmwwmwwwwwsoo.',
+  'owowwwwwwwwwwwwwwssowo',
+  '.oowwwwwwwwwwwwwwssoo.',
+  '..owwwwwwwwwwwwwwwso..',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwoowwwwoowwwwo..',
+  '...oooo..oooo..oooo...',
+]
+
+export const surprised: Frame = [
+  '.......oooooooo.......',
+  '.....oowwwwwwwwoo.....',
+  '....owwwwwwwwwwwwo....',
+  '...owhhwwwwwwwwwwwo...',
+  '...owhwwwwwwwwwwwwo...',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwkkwwwwkkwwwwo..',
+  '..owwwwkkwwwwkkwwwwo..',
+  '..owwwpwwwwwwwwpwwwo..',
+  '..owwwwwwwmmwwwwwwwo..',
+  '.oowwwwwwwmmwwwwwwsoo.',
+  'owowwwwwwwwwwwwwwssowo',
+  '.oowwwwwwwwwwwwwwssoo.',
+  '..owwwwwwwwwwwwwwwso..',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwwwwwwwwwwwwwo..',
+  '..owwwwoowwwwoowwwwo..',
+  '...oooo..oooo..oooo...',
+]
+
+/** the faces his replies can make: an emoticon in what he says shows on his sprite */
+export const EMOTICON_POSES: [RegExp, Pose][] = [
+  [/:D/, 'grin'],
+  [/;\)|;-\)/, 'wink'],
+  [/:3/, 'catFace'],
+  [/\^[-_]?\^/, 'happy'],
+  [/[oO]_[oO]|:O\b/, 'surprised'],
+]
+
 /** every pose, for stories and for picking by name */
-export const poses = { idle, blink, happy, waveUp, waveMiddle, holdingFlower, sad } as const
+export const poses = { idle, blink, happy, waveUp, waveMiddle, holdingFlower, sad, lookLeft, lookRight, grin, wink, catFace, surprised } as const
 export type Pose = keyof typeof poses

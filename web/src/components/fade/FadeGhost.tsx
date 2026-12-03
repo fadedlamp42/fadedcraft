@@ -15,11 +15,18 @@ export function nextParticleKind(roll: number): Particle['kind'] {
   return 'wisp'
 }
 
-export default function FadeGhost({ pose = 'idle', pixel = 3, particles = true, dancing = false, className }: {
+/** how his whole body moves: a gentle bob at rest, or one of his little moves */
+export type Motion = 'bob' | 'dance' | 'spin' | 'twist' | 'jiggle'
+
+const MOTION_CLASS: Record<Motion, string> = { bob: 'fade-bob', dance: 'fade-dance', spin: 'fade-spin', twist: 'fade-twist', jiggle: 'fade-jiggle' }
+
+export default function FadeGhost({ pose = 'idle', pixel = 3, particles = true, dancing = false, motion, className }: {
   pose?: Pose
   pixel?: number
   particles?: boolean
+  /** kept for callers that only know about dancing; `motion` wins when given */
   dancing?: boolean
+  motion?: Motion
   className?: string
 }) {
   const [blinking, setBlinking] = useState(false)
@@ -55,7 +62,7 @@ export default function FadeGhost({ pose = 'idle', pixel = 3, particles = true, 
           <PixelSprite frame={particle.kind === 'four' ? digitFour : particle.kind === 'two' ? digitTwo : wisp} palette={palette} pixel={Math.max(1, pixel - 1)} style={{ opacity: 0.8 }} />
         </span>
       ))}
-      <div className={clsx(dancing ? 'fade-dance' : 'fade-bob')}>
+      <div className={MOTION_CLASS[motion ?? (dancing ? 'dance' : 'bob')]} data-motion={motion ?? (dancing ? 'dance' : 'bob')}>
         <PixelSprite frame={poses[shown]} palette={palette} pixel={pixel} title="Fade" />
       </div>
     </div>

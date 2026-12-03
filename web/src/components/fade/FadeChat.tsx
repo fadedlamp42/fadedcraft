@@ -8,10 +8,12 @@ import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import { useLocation } from 'react-router-dom'
 import { api } from '../../api'
+import { bundlesApi } from '../../bundlesApi'
+import { screenSnapshot, type DriveStep } from '../../fadeDrive'
 import { fadeApi, type FadeCard, type FadeMessage, type FadeTurn } from '../../fadeApi'
 import { Button, inputClass, useToast } from '../../ui'
 import FadeGhost from './FadeGhost'
-import type { Pose } from './sprite'
+import { EMOTICON_POSES, type Pose } from './sprite'
 
 const CONVERSATION_KEY = 'fade-conversation'
 
@@ -24,12 +26,24 @@ export function describePage(pathname: string): string {
   return 'the home page'
 }
 
+/** the face an emoticon in his reply asks for (:D, ;), :3 ...), if any */
+export function faceFor(reply: string): Pose | null {
+  return EMOTICON_POSES.find(([pattern]) => pattern.test(reply))?.[1] ?? null
+}
+
 export function CardView({ card, onDone }: { card: FadeCard; onDone?: () => void }) {
   const toast = useToast()
   const queryClient = useQueryClient()
   const [state, setState] = useState<'waiting' | 'applied' | 'dismissed'>('waiting')
   const apply = useMutation({
     mutationFn: async () => {
+      if (card.kind === 'drive') return 'moved'
+      if (card.kind === 'bundle_change') {
+        const saved = card.bundle_id
+          ? await bundlesApi.update(card.bundle_id, card.name, card.description, card.project_ids)
+          : await bundlesApi.create(card.name, card.description, card.project_ids)
+        return `Saved the bundle ${saved.name}`
+      }
       if (card.kind === 'pack_change') {
         const result = await api.commit(card.pack_id, { add: card.edit.add, remove: card.edit.remove, message: card.edit.message ?? undefined })
         if (!result.committed) throw new Error(result.reason ?? 'the pack could not take that change')
@@ -46,11 +60,24 @@ export function CardView({ card, onDone }: { card: FadeCard; onDone?: () => void
     },
     onError: (error) => toast('red', String(error)),
   })
+  if (card.kind === 'drive')
+    return (
+      <div className="self-start rounded-xl border border-ink-600 px-3 py-1.5 text-xs text-zinc-400" data-testid="fade-card-drive">
+        Floating you there: {card.steps.map((step) => step.go_to ?? step.click ?? step.type_into).filter(Boolean).join(' → ')}
+      </div>
+    )
   return (
     <div className="rounded-xl border border-violet-500/30 bg-violet-500/5 p-3 text-sm" data-testid={`fade-card-${card.kind}`}>
       <div className="text-zinc-200">{card.reason}</div>
       {card.kind === 'pack_change' && (
         <div className="mt-1.5 flex flex-col gap-0.5 text-xs">
+          {card.added.length > 0 && <div className="text-grass-300">+ {card.added.join(', ')}</div>}
+          {card.removed.length > 0 && <div className="text-red-300">− {card.removed.join(', ')}</div>}
+        </div>
+      )}
+      {card.kind === 'bundle_change' && (
+        <div className="mt-1.5 flex flex-col gap-0.5 text-xs">
+          <div className="text-zinc-300">{card.bundle_id ? `Bundle ${card.name}` : `New bundle ${card.name}`}</div>
           {card.added.length > 0 && <div className="text-grass-300">+ {card.added.join(', ')}</div>}
           {card.removed.length > 0 && <div className="text-red-300">− {card.removed.join(', ')}</div>}
         </div>
@@ -76,22 +103,29 @@ export function CardView({ card, onDone }: { card: FadeCard; onDone?: () => void
   )
 }
 
-export default function FadeChat({ onClose }: { onClose: () => void }) {
+export default function FadeChat({ onClose, onDrive, onFace }: {
+  onClose: () => void
+  /** the corner takes over: he closes the chat and floats through the steps */
+  onDrive?: (steps: DriveStep[]) => void
+  /** an emoticon in his reply shows on his face */
+  onFace?: (pose: Pose) => void
+}) {
   const location = useLocation()
   const [conversationId, setConversationId] = useState<string | null>(() => localStorage.getItem(CONVERSATION_KEY))
   const [messages, setMessages] = useState<FadeMessage[]>([])
   const [draft, setDraft] = useState('')
   const [mood, setMood] = useState<FadeTurn['mood']>('ok')
+  const [face, setFace] = useState<Pose | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!conversationId) return
-    fadeApi.conversation(conversationId).then((answer) => setMessages(answer.messages), () => setConversationId(null))
+    fadeApi.conversation(conversationId).then((answer) => setMessages(answer.messages ?? []), () => setConversationId(null))
   }, [conversationId])
   useEffect(() => {
     bottom.current?.scrollIntoView?.({ block: 'end' })
   }, [messages])
   const send = useMutation({
-    mutationFn: (text: string) => fadeApi.chat(text, conversationId, describePage(location.pathname)),
+    mutationFn: (text: string) => fadeApi.chat(text, conversationId, describePage(location.pathname), screenSnapshot()),
     onMutate: (text) => setMessages((all) => [...all, { role: 'user', content: text }]),
     onSuccess: (turn) => {
       setMood(turn.mood)
@@ -101,13 +135,22 @@ export default function FadeChat({ onClose }: { onClose: () => void }) {
         setConversationId(turn.conversation_id)
       }
       setMessages((all) => [...all, { role: 'assistant', content: turn.reply }, ...turn.cards.map((card) => ({ role: 'card' as const, card }))])
+      const madeFace = faceFor(turn.reply)
+      if (madeFace) {
+        setFace(madeFace)
+        onFace?.(madeFace)
+        setTimeout(() => setFace(null), 2500)
+      }
+      const driving = turn.cards.find((card) => card.kind === 'drive')
+      // a beat to read his reply, then he takes over
+      if (driving && driving.kind === 'drive') setTimeout(() => onDrive?.(driving.steps), 900)
     },
     onError: () => {
       setMood('oops')
       setMessages((all) => [...all, { role: 'assistant', content: "Oops, I couldn't reach my ghost brain. Is fadedcraft still running?" }])
     },
   })
-  const pose: Pose = send.isPending ? 'happy' : mood === 'tired' || mood === 'oops' ? 'sad' : 'idle'
+  const pose: Pose = send.isPending ? 'happy' : mood === 'tired' || mood === 'oops' ? 'sad' : (face ?? 'idle')
   const submit = () => {
     const text = draft.trim()
     if (!text || send.isPending) return

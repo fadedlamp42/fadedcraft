@@ -9,8 +9,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, formatCount, MOD_LOADERS, type Loader } from '../api'
 import { useTargetPack } from '../target'
-import { Badge, Button, LoaderBadge, ModIcon, SideBadges, selectClass, useToast } from '../ui'
-import FitPanel from './FitPanel'
+import { Badge, Button, LoaderBadge, ModIcon, SideBadges, useToast } from '../ui'
+import AddTo from './AddTo'
 import ModBody from './ModBody'
 import Term from './Term'
 
@@ -51,7 +51,7 @@ export default function ModDrawer() {
 function DrawerContent({ slug, onClose }: { slug: string; onClose: () => void }) {
   const page = useQuery({ queryKey: ['project-page', slug], queryFn: () => api.projectPage(slug), staleTime: 3_600_000 })
   const [tab, setTab] = useState<Tab>('about')
-  const [target, setTarget] = useTargetPack()
+  const [target] = useTargetPack()
   const packs = useQuery({ queryKey: ['packs'], queryFn: api.packs })
   const targetPack = packs.data?.find((pack) => pack.id === target)
   const [onlyFitting, setOnlyFitting] = useState(true)
@@ -132,20 +132,7 @@ function DrawerContent({ slug, onClose }: { slug: string; onClose: () => void })
             </Button>
           </div>
         ) : (
-          <div className="flex flex-col gap-3 rounded-xl border border-ink-700 bg-ink-850 p-4">
-            <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-300">
-              <span>Add to</span>
-              <select className={selectClass + ' h-9'} value={target} onChange={(event) => setTarget(event.target.value)} data-testid="drawer-target">
-                <option value="">pick a pack</option>
-                {packs.data?.map((pack) => (
-                  <option key={pack.id} value={pack.id}>
-                    {pack.name} ({pack.latest?.loader} {pack.latest?.game_version})
-                  </option>
-                ))}
-              </select>
-            </div>
-            {target && <FitPanel projectId={project.id} title={project.title} packId={target} />}
-          </div>
+          <AddTo project={project} />
         )}
 
         <div className="flex gap-1 border-b border-ink-700">

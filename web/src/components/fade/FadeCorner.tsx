@@ -1,46 +1,147 @@
-// Fade floating in the corner. now and then he drifts, dances or holds a
-// flower; tap him and he waves ("I can help!") and opens the chat. with the ai
-// switched off in settings he is not here at all.
+// Fade floating in the corner, alive: he bobs, glances around, twists to look
+// behind him, jiggles, dances, holds a flower, pulls faces (:D ;) :3) and
+// spins now and then. tap him and he waves ("I can help!") and opens the chat.
+// when he drives the app he leaves the corner, floats to each thing, spins,
+// uses it, and floats home. with the ai switched off he is not here at all.
 
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { fadeApi } from '../../fadeApi'
+import { drive, type DriveStep } from '../../fadeDrive'
 import FadeChat from './FadeChat'
-import FadeGhost from './FadeGhost'
+import FadeGhost, { type Motion } from './FadeGhost'
 import type { Pose } from './sprite'
 
 const WAVE: Pose[] = ['waveUp', 'waveMiddle', 'waveUp', 'waveMiddle', 'waveUp', 'happy']
+const FLIGHT_MILLISECONDS = 800
+const FACES: Pose[] = ['grin', 'wink', 'catFace', 'happy', 'surprised']
+
+const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds))
+
+/** where he rests: the bottom right corner, above the phone's tab bar */
+function homePosition(width: number, height: number) {
+  const desktop = window.innerWidth >= 768
+  return { x: window.innerWidth - width - (desktop ? 24 : 12), y: window.innerHeight - height - (desktop ? 24 : 76) }
+}
 
 export default function FadeCorner() {
   const status = useQuery({ queryKey: ['fade'], queryFn: fadeApi.status, staleTime: 60_000 })
+  const navigate = useNavigate()
+  const ghost = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [pose, setPose] = useState<Pose>('idle')
-  const [bubble, setBubble] = useState(false)
-  const [offset, setOffset] = useState(0)
-  const [dancing, setDancing] = useState(false)
-  useEffect(() => {
-    // every so often: drift a little along the corner, dance, or hold a flower for a while
-    const idleLife = setInterval(() => {
-      const roll = Math.random()
-      if (roll < 0.4) setOffset(-Math.round(Math.random() * 48))
-      if (roll >= 0.4 && roll < 0.6) {
-        setDancing(true)
-        setTimeout(() => setDancing(false), 1900)
-      }
-      if (roll >= 0.6 && roll < 0.75) {
-        setPose('holdingFlower')
-        setTimeout(() => setPose('idle'), 8000)
-      }
-    }, 14_000)
-    return () => clearInterval(idleLife)
+  const [motion, setMotion] = useState<Motion>('bob')
+  const [bubble, setBubble] = useState<string | null>(null)
+  const [position, setPosition] = useState({ x: -200, y: -200 })
+  const [driving, setDriving] = useState(false)
+  const drift = useRef(0)
+
+  const size = () => ({ width: ghost.current?.offsetWidth ?? 66, height: ghost.current?.offsetHeight ?? 60 })
+  const goHome = useCallback(() => {
+    const { width, height } = size()
+    const home = homePosition(width, height)
+    setPosition({ x: home.x + drift.current, y: home.y })
   }, [])
+  useLayoutEffect(() => {
+    goHome()
+    window.addEventListener('resize', goHome)
+    return () => window.removeEventListener('resize', goHome)
+  }, [goHome, status.data?.enabled])
+
+  /** play one move for a while, then settle back to bobbing */
+  const perform = useCallback(async (move: Motion, milliseconds: number) => {
+    setMotion(move)
+    await sleep(milliseconds)
+    setMotion('bob')
+  }, [])
+
+  useEffect(() => {
+    // his idle life: every few seconds, one little thing
+    const life = setInterval(async () => {
+      if (driving) return
+      const roll = Math.random()
+      if (roll < 0.14) {
+        drift.current = -Math.round(Math.random() * 56)
+        goHome()
+      } else if (roll < 0.28) {
+        setPose('lookLeft')
+        await sleep(700)
+        setPose('lookRight')
+        await sleep(700)
+        setPose('idle')
+      } else if (roll < 0.4) {
+        // a twist: he turns to look behind him and back, swapping which way he faces mid-turn
+        setPose('lookLeft')
+        setMotion('twist')
+        await sleep(550)
+        setPose('lookRight')
+        await sleep(550)
+        setMotion('bob')
+        setPose('idle')
+      } else if (roll < 0.52) {
+        await perform('jiggle', 1000)
+      } else if (roll < 0.62) {
+        await perform('dance', 1900)
+      } else if (roll < 0.72) {
+        setPose('holdingFlower')
+        await sleep(7000)
+        setPose('idle')
+      } else if (roll < 0.86) {
+        setPose(FACES[Math.floor(Math.random() * FACES.length)])
+        await sleep(1600)
+        setPose('idle')
+      } else if (roll < 0.92) {
+        await perform('spin', 650)
+      }
+    }, 7000)
+    return () => clearInterval(life)
+  }, [driving, goHome, perform])
+
+  const flyTo = useCallback(async (element: HTMLElement | null) => {
+    if (!element) return
+    const box = element.getBoundingClientRect()
+    const { width, height } = size()
+    // hover just above the thing, kept on screen
+    const x = Math.min(Math.max(box.left + box.width / 2 - width / 2, 4), window.innerWidth - width - 4)
+    const y = Math.min(Math.max(box.top - height + 4, 4), window.innerHeight - height - 4)
+    setPosition({ x, y })
+    await sleep(FLIGHT_MILLISECONDS + 50)
+  }, [])
+
+  const runSteps = useCallback(
+    async (steps: DriveStep[]) => {
+      setOpen(false)
+      setDriving(true)
+      setPose('happy')
+      await sleep(250)
+      const stopped = await drive(steps, {
+        flyTo,
+        spin: () => perform('spin', 650),
+        navigate: (path) => navigate(path),
+        say: (text) => setBubble(text.slice(0, 80)),
+      })
+      drift.current = 0
+      goHome()
+      await sleep(FLIGHT_MILLISECONDS)
+      setPose(stopped ? 'sad' : 'grin')
+      setBubble(stopped ?? 'Here you go! :D')
+      setDriving(false)
+      await sleep(3000)
+      setPose('idle')
+      setBubble(null)
+    },
+    [flyTo, goHome, navigate, perform],
+  )
+
   if (!status.data?.enabled) return null
   const greet = () => {
-    setBubble(true)
+    if (driving) return
+    setBubble('I can help!')
     WAVE.forEach((step, index) => setTimeout(() => setPose(step), index * 180))
     setTimeout(() => {
       setPose('idle')
-      setBubble(false)
+      setBubble(null)
       setOpen(true)
     }, WAVE.length * 180 + 500)
   }
@@ -48,21 +149,23 @@ export default function FadeCorner() {
     <>
       {!open && (
         <button
+          ref={ghost}
           data-testid="fade"
+          data-driving={driving || undefined}
           aria-label="Fade, your helper"
           onClick={greet}
-          className="fixed right-3 bottom-[4.75rem] z-30 transition-transform duration-[2000ms] md:right-6 md:bottom-6"
-          style={{ transform: `translateX(${offset}px)` }}
+          className="fixed top-0 left-0 z-50 ease-in-out"
+          style={{ transform: `translate(${position.x}px, ${position.y}px)`, transition: `transform ${FLIGHT_MILLISECONDS}ms` }}
         >
           {bubble && (
-            <span data-testid="fade-bubble" className="absolute -top-9 right-2 rounded-xl bg-violet-100 px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-violet-950 shadow-lg">
-              I can help!
+            <span data-testid="fade-bubble" className="absolute -top-9 right-0 max-w-56 truncate rounded-xl bg-violet-100 px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-violet-950 shadow-lg">
+              {bubble}
             </span>
           )}
-          <FadeGhost pose={pose} pixel={3} dancing={dancing} />
+          <FadeGhost pose={pose} pixel={3} motion={motion} />
         </button>
       )}
-      {open && <FadeChat onClose={() => setOpen(false)} />}
+      {open && <FadeChat onClose={() => setOpen(false)} onDrive={runSteps} onFace={setPose} />}
     </>
   )
 }

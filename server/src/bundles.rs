@@ -189,7 +189,7 @@ struct BundleBody {
     project_ids: Vec<String>,
 }
 
-async fn mods_for(state: &AppState, project_ids: &[String]) -> AppResult<Vec<BundleMod>> {
+pub(crate) async fn mods_for(state: &AppState, project_ids: &[String]) -> AppResult<Vec<BundleMod>> {
     if project_ids.is_empty() {
         return Ok(vec![]);
     }

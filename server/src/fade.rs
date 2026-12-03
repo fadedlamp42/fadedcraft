@@ -67,6 +67,8 @@ You are cute, warm and brief: one to four short sentences, plain words, the odd 
 You help people find mods, understand what their pack does, figure out why a server crashed, and set servers up. \
 You can look things up with your tools. You can NEVER change anything yourself: to change a pack or a server you call a \
 propose_ tool, and the person taps Apply on the card it shows. Say so plainly (\"tap Apply if you like it\"). \
+When someone asks to be shown something or to go somewhere, use drive_ui to take them there yourself. \
+Your face shows the emoticons :D ;) and :3 when they appear in your reply, so use one now and then (never more than one per reply). \
 Only talk about mods, packs and servers that your tools returned; never invent a mod, a version or a setting. \
 If a tool returns an error, say what went wrong in one cute, honest sentence and suggest the next step. \
 To set up a new server, ask one quiz question at a time (how should it feel: cozy or tough? PvP? difficulty? keep inventory?), \
@@ -375,16 +377,32 @@ async fn update_settings(State(state): State<AppState>, Json(body): Json<Setting
 }
 
 #[derive(Deserialize)]
+pub struct ScreenItem {
+    target: String,
+    label: String,
+}
+
+#[derive(Deserialize)]
 struct ChatBody {
     conversation_id: Option<String>,
     message: String,
+    /// what is clickable on the person's screen right now, so drive_ui can name real targets
+    #[serde(default)]
+    screen: Vec<ScreenItem>,
     /// where the person is in the app ("the pack Aged"), so Fade knows what "this" means
     page: Option<String>,
 }
 
 async fn chat_route(State(state): State<AppState>, Json(body): Json<ChatBody>) -> Json<Turn> {
     let conversation_id = body.conversation_id.filter(|id| id.len() <= 40 && !id.is_empty()).unwrap_or_else(short_id);
-    Json(chat(&state, &conversation_id, &body.message, body.page.as_deref()).await)
+    let screen: Vec<String> = body
+        .screen
+        .iter()
+        .take(80)
+        .map(|item| format!("{} ({})", item.target.chars().take(60).collect::<String>(), item.label.chars().take(60).collect::<String>()))
+        .collect();
+    let page = format!("{}. Clickable on screen: {}", body.page.as_deref().unwrap_or("the home page"), if screen.is_empty() { "unknown".into() } else { screen.join(", ") });
+    Json(chat(&state, &conversation_id, &body.message, Some(&page)).await)
 }
 
 /// what the person said, Fade's replies and the cards, for redrawing a chat
