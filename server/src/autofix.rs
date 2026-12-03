@@ -57,8 +57,13 @@ fn server_revision(state: &AppState, server: &Server) -> AppResult<Option<Revisi
     }
 }
 
-/// a modrinth project for the id a loader printed ("balm-fabric", "kotlinforforge")
-pub async fn project_for_mod_id(state: &AppState, mod_id: &str) -> AppResult<String> {
+/// a modrinth project for the id a loader printed ("balm-fabric", "kotlinforforge"),
+/// that has a build for the pack's target. a mod id is not a slug: fabric's
+/// `athena` is the project slugged `athena-ctm`, while the slug `athena`
+/// belongs to an unrelated project with no 1.20.1 fabric build. so a slug
+/// match only counts when it can actually be installed here; otherwise a
+/// target-filtered search is matched on slug or title.
+pub async fn project_for_mod_id(state: &AppState, mod_id: &str, game_version: &str, loader: crate::model::Loader) -> AppResult<String> {
     let normalized = |text: &str| text.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_lowercase();
     let mut candidates = vec![if mod_id == "fabric" { "fabric-api".to_string() } else { mod_id.to_string() }];
     for suffix in ["-fabric", "_fabric", "-forge", "_forge", "-neoforge", "-quilt"] {
@@ -67,18 +72,33 @@ pub async fn project_for_mod_id(state: &AppState, mod_id: &str) -> AppResult<Str
         }
     }
     candidates.push(mod_id.replace('_', "-"));
+    let installable = |project_id: String| async move {
+        let versions = state.modrinth.compatible_versions(&project_id, game_version, loader.modrinth_name()).await.unwrap_or_default();
+        (!versions.is_empty()).then_some(project_id)
+    };
     for candidate in &candidates {
         if let Ok(project) = state.modrinth.project(candidate).await {
-            return Ok(project.id);
+            if let Some(id) = installable(project.id).await {
+                return Ok(id);
+            }
         }
     }
-    let query = crate::modrinth::SearchQuery { query: Some(mod_id.to_string()), limit: Some(10), ..Default::default() };
-    let wanted = normalized(&candidates[candidates.len() - 1]);
+    let wanted: Vec<String> = candidates.iter().map(|candidate| normalized(candidate)).collect();
+    let query = crate::modrinth::SearchQuery {
+        query: Some(mod_id.to_string()),
+        game_version: Some(game_version.to_string()),
+        loader: Some(loader.modrinth_name().to_string()),
+        limit: Some(20),
+        ..Default::default()
+    };
     let hits = state.modrinth.search(&query).await?.hits;
-    hits.into_iter()
-        .find(|hit| normalized(&hit.slug) == wanted || normalized(&hit.title) == wanted || normalized(&hit.slug) == normalized(mod_id))
-        .map(|hit| hit.project_id)
-        .ok_or_else(|| AppError::NotFound(format!("no modrinth project is called {mod_id}")))
+    // exact slug or title first, then a slug that starts with the id ("athena" -> "athena-ctm")
+    let exact = hits.iter().find(|hit| wanted.contains(&normalized(&hit.slug)) || wanted.contains(&normalized(&hit.title)));
+    let prefixed = hits.iter().find(|hit| hit.slug.starts_with(&format!("{}-", candidates[0])));
+    exact
+        .or(prefixed)
+        .map(|hit| hit.project_id.clone())
+        .ok_or_else(|| AppError::NotFound(format!("no modrinth project for {mod_id} has a build for {game_version} {}", loader.modrinth_name())))
 }
 
 /// write the revision a pack fix produces, from `base`; returns its number and message
@@ -105,7 +125,7 @@ pub async fn fix_pack(state: &AppState, pack_id: &str, base: &Revision, action: 
             (next, message)
         }
         FixAction::AddMod { mod_id } => {
-            let project = project_for_mod_id(state, mod_id).await?;
+            let project = project_for_mod_id(state, mod_id, &lockfile.game_version, lockfile.loader).await?;
             // in the pack but skipped on servers (marked client-only earlier): install it there again
             let skipped = lockfile.mods.iter().position(|entry| entry.project_id == project && entry.server_side == SideSupport::Unsupported);
             match skipped {

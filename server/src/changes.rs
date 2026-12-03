@@ -122,6 +122,26 @@ pub struct Proposal {
     pub message: String,
 }
 
+/// a mod the previous revision already pinned, that modrinth's version listing
+/// no longer offers for this exact target, keeps its pinned file. imported
+/// packs hit this all the time: the pack ships a file modrinth tags for
+/// another loader or game version (a quilt-tagged library in a fabric pack),
+/// and re-resolving would call the whole pack unresolvable. only on an
+/// unchanged target: a retarget really does need a compatible build.
+fn keep_pinned_files_modrinth_cannot_relist(before: &Lockfile, removed: &[String], resolution: &mut Resolution) {
+    let (kept, still_unavailable): (Vec<_>, Vec<_>) = resolution.unavailable.drain(..).partition(|missing| {
+        !removed.contains(&missing.project_id) && before.mods.iter().any(|entry| entry.project_id == missing.project_id)
+    });
+    resolution.unavailable = still_unavailable;
+    for missing in kept {
+        let pinned = before.mods.iter().find(|entry| entry.project_id == missing.project_id).expect("partitioned on presence");
+        if !resolution.mods.iter().any(|entry| entry.project_id == pinned.project_id) {
+            resolution.mods.push(pinned.clone());
+        }
+    }
+    resolution.mods.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+}
+
 /// apply an edit to `base` (None for a brand-new pack) without writing anything
 pub async fn propose<S: Source>(
     source: &S,
@@ -159,8 +179,11 @@ pub async fn propose<S: Source>(
     for project_id in &edit.unpin {
         pins.remove(project_id);
     }
-    let resolution = resolve(source, &game_version, loader, &chosen, &pins).await?;
+    let mut resolution = resolve(source, &game_version, loader, &chosen, &pins).await?;
     let same_target = before.game_version == game_version && before.loader == loader;
+    if same_target && !edit.update_all {
+        keep_pinned_files_modrinth_cannot_relist(&before, &edit.remove, &mut resolution);
+    }
     let loader_version = match (same_target && !edit.update_all, before.loader_version.clone()) {
         (true, Some(pinned)) => Some(pinned),
         _ => latest_loader_version(http, loader, &game_version).await?,
@@ -173,4 +196,46 @@ pub async fn propose<S: Source>(
     let diff = diff(&before, &lockfile);
     let message = edit.message.clone().filter(|m| !m.trim().is_empty()).unwrap_or_else(|| diff.summary());
     Ok(Proposal { lockfile, resolution, diff, message })
+}
+
+#[cfg(test)]
+mod pinned_file_tests {
+    use super::*;
+    use crate::model::{PackMod, SideSupport};
+    use crate::resolve::Unavailable;
+
+    fn pinned(slug: &str) -> PackMod {
+        PackMod {
+            project_id: format!("id-{slug}"),
+            slug: slug.into(),
+            title: slug.into(),
+            icon_url: None,
+            version_id: format!("v-{slug}"),
+            version_number: "1.0".into(),
+            file_name: format!("{slug}.jar"),
+            url: String::new(),
+            sha1: String::new(),
+            sha512: String::new(),
+            size: 0,
+            client_side: SideSupport::Required,
+            server_side: SideSupport::Required,
+            required_by: None,
+        }
+    }
+
+    fn missing(slug: &str) -> Unavailable {
+        Unavailable { project_id: format!("id-{slug}"), title: slug.into(), required_by: None, reason: "no version for 1.20.1 on fabric".into() }
+    }
+
+    #[test]
+    fn a_pinned_file_modrinth_no_longer_lists_is_kept_unless_removed() {
+        let before = Lockfile { game_version: "1.20.1".into(), loader: Loader::Fabric, loader_version: None, mods: vec![pinned("qsl"), pinned("doors"), pinned("sodium")], extra_files: vec![] };
+        let mut resolution = Resolution { mods: vec![pinned("sodium")], unavailable: vec![missing("qsl"), missing("doors"), missing("brand-new")], conflicts: vec![] };
+        keep_pinned_files_modrinth_cannot_relist(&before, &["id-doors".to_string()], &mut resolution);
+        let kept: Vec<&str> = resolution.mods.iter().map(|entry| entry.slug.as_str()).collect();
+        assert_eq!(kept, vec!["qsl", "sodium"]);
+        // a mod the person removed stays gone, and one never pinned is still reported
+        let still: Vec<&str> = resolution.unavailable.iter().map(|entry| entry.title.as_str()).collect();
+        assert_eq!(still, vec!["doors", "brand-new"]);
+    }
 }
