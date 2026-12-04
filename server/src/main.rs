@@ -10,6 +10,7 @@ mod autofix;
 mod backups;
 mod bundles;
 mod changes;
+mod client_assets;
 mod client_check;
 mod client_stage;
 mod config;

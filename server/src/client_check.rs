@@ -29,6 +29,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
+use crate::client_assets::{missing_assets, missing_menu_art};
 use crate::client_stage::{install_loader, profile_url, stage};
 use crate::diagnose::{diagnose, Context, Diagnosis};
 use crate::model::{Pack, Revision, Server};
@@ -115,27 +116,6 @@ pub fn sighting(line: &str) -> Option<Sighting> {
     Some(Sighting::Left(captures.get(1).map(|reason| reason.as_str().trim().to_string()).unwrap_or_else(|| "left the game".into())))
 }
 
-/// textures and models a client log says it could not find, each listed once, in first-seen order
-pub fn missing_assets(log: &str) -> (Vec<String>, Vec<String>) {
-    static TEXTURE: OnceLock<Regex> = OnceLock::new();
-    static MODEL: OnceLock<Regex> = OnceLock::new();
-    // "Failed to load texture: ns:path" (vanilla), "Resource not present: ns:textures/..." (FancyMenu and friends)
-    let texture = TEXTURE.get_or_init(|| Regex::new(r"(?:Failed to load texture: |Resource not present: )([a-z0-9_.-]+:[^\s'\]]*textures/[^\s'\]]+|[a-z0-9_.-]+:[^\s'\]]+\.png)").expect("static regex"));
-    // "Unable to load model: 'ns:item#inventory'", "missing model for variant: 'ns:block#facing=north'"
-    let model = MODEL.get_or_init(|| Regex::new(r"(?:Unable to load model: |missing model for variant: )'([^']+)'").expect("static regex"));
-    let collect = |pattern: &Regex| {
-        let mut found: Vec<String> = Vec::new();
-        for captures in pattern.captures_iter(log) {
-            let name = captures[1].to_string();
-            if !found.contains(&name) {
-                found.push(name);
-            }
-        }
-        found
-    };
-    (collect(texture), collect(model))
-}
-
 /// docker's memory notation ("12g", "8G", "5600m") in bytes
 pub fn memory_bytes(value: &str) -> Option<i64> {
     let value = value.trim().to_ascii_lowercase();
@@ -174,6 +154,13 @@ pub async fn join(state: &AppState, pack: &Pack, revision: &Revision, server: &S
         Err(error) => ClientCheck::with(ClientStatus::Failed, Some(format!("the client check could not run: {error}"))),
     };
     check.loader_version = Some(loader_version);
+    // menu art the pack's own config points at and nothing in the pack provides; a headless
+    // client joining straight in never draws the title screen, so its log cannot say this
+    for missing in missing_menu_art(&game) {
+        if !check.missing_textures.contains(&missing) {
+            check.missing_textures.insert(0, missing);
+        }
+    }
     let _ = state.hosting.docker.remove_container(&container_name(&server.id), Some(RemoveContainerOptions { force: true, ..Default::default() })).await;
     let _ = std::fs::remove_dir_all(&game);
     check
@@ -317,23 +304,6 @@ mod tests {
         );
         assert_eq!(sighting("[12:00:01] [Server thread/INFO]: Player123 left the game"), Some(Sighting::Left("left the game".into())));
         assert_eq!(sighting("[12:00:01] [Server thread/INFO]: Done (41.2s)! For help, type \"help\""), None);
-    }
-
-    #[test]
-    fn missing_textures_and_models_are_read_from_the_client_log_once_each() {
-        // lines exactly as the aged r6 client printed them in the modrinth app (2026-12-04)
-        let log = "\
-[14:31:20] [Render thread/ERROR]: [FANCYMENU] Failed to read texture from ResourceLocation! Resource not present: aged:textures/modrinth.png
-[14:31:21] [Render thread/WARN]: Failed to load texture: aged:textures/main_menu_background_with_aged.png
-java.io.FileNotFoundException: aged:textures/main_menu_background_with_aged.png
-[14:31:21] [Render thread/WARN]: Failed to load texture: aged:textures/main_menu_background_with_aged.png
-[14:30:57] [Worker-ResourceReload-1/WARN]: Exception loading blockstate definition: 'endrem:blockstates/ancient_portal_frame.json' missing model for variant: 'endrem:ancient_portal_frame#eye=end_crystal_eye,facing=south'
-[14:30:58] [Worker-ResourceReload-1/WARN]: Unable to load model: 'smallships:natures_spirit_saxaul_brigg#inventory' referenced from: smallships:natures_spirit_saxaul_brigg#inventory: java.io.FileNotFoundException: smallships:models/item/natures_spirit_saxaul_brigg.json
-[14:31:21] [Worker-Main-5/ERROR]: Signature is missing from Property textures
-";
-        let (textures, models) = missing_assets(log);
-        assert_eq!(textures, vec!["aged:textures/modrinth.png", "aged:textures/main_menu_background_with_aged.png"]);
-        assert_eq!(models, vec!["endrem:ancient_portal_frame#eye=end_crystal_eye,facing=south", "smallships:natures_spirit_saxaul_brigg#inventory"]);
     }
 
     #[test]
