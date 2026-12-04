@@ -176,7 +176,7 @@ export default function ServerDetail() {
               {status.error_lines.length > 0 && <pre className="console scrollbar-thin mt-2 max-h-48 overflow-auto text-red-200/80">{status.error_lines.join('\n')}</pre>}
             </Card>
           )}
-          <ServerDiagnoses serverId={id} diagnoses={diagnoses} autofix={server.autofix} />
+          <ServerDiagnoses serverId={id} packId={server.pack_id} diagnoses={diagnoses} autofix={server.autofix} />
           <ServerConsole serverId={id} running={running} />
         </>
       )}

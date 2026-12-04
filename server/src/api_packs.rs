@@ -41,6 +41,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/packs/{id}/revisions/{number}/fix", post(fix_revision))
         .route("/api/packs/{id}/diff", get(get_diff))
         .route("/api/packs/{id}/fork", post(fork))
+        .route("/api/packs/{id}/overrides", post(crate::overrides::add_files).layer(DefaultBodyLimit::max(MRPACK_UPLOAD_LIMIT)))
+        .route("/api/packs/{id}/seen-warnings/{key}", axum::routing::put(mark_seen).delete(unmark_seen))
 }
 
 #[derive(Deserialize)]
@@ -239,7 +241,7 @@ async fn get_revision(State(state): State<AppState>, Path((id, number)): Path<(S
 async fn download_mrpack(State(state): State<AppState>, Path((id, number)): Path<(String, i64)>) -> AppResult<impl IntoResponse> {
     let pack = state.database.get_pack(&id)?.ok_or_else(|| AppError::NotFound(format!("no pack {id}")))?;
     let revision = state.database.revision(&id, number)?.ok_or_else(|| AppError::NotFound(format!("no revision r{number}")))?;
-    let overrides = state.database.overrides(&id)?;
+    let overrides = state.database.overrides(&id, number)?;
     let bytes = mrpack::build(&pack, number, &revision.lockfile, overrides.as_deref())?;
     let disposition = format!("attachment; filename=\"{}\"", mrpack::file_name(&pack, number));
     Ok(([(header::CONTENT_TYPE, "application/x-modrinth-modpack+zip".to_string()), (header::CONTENT_DISPOSITION, disposition)], bytes))
@@ -326,8 +328,24 @@ async fn fork(State(state): State<AppState>, Path(id): Path<String>, Json(body):
     let new_id = crate::model::short_id();
     state.database.create_pack(&new_id, &body.name, &original.description)?;
     let message = format!("fork of {} r{}", original.name, source.number);
-    state.database.append_revision(&new_id, &message, &source.lockfile)?;
+    let number = state.database.append_revision(&new_id, &message, &source.lockfile)?;
+    // the fork exports the same configs and art as the revision it came from
+    if let Some(zip) = state.database.overrides(&id, source.number)? {
+        state.database.set_overrides(&new_id, number, &zip)?;
+    }
     Ok(Json(json!({ "id": new_id })))
+}
+
+/// a warning read and set aside for this pack: folded away until it changes
+async fn mark_seen(State(state): State<AppState>, Path((id, key)): Path<(String, String)>) -> AppResult<Json<Value>> {
+    state.database.get_pack(&id)?.ok_or_else(|| AppError::NotFound(format!("no pack {id}")))?;
+    state.database.mark_warning_seen(&id, &key, true)?;
+    Ok(Json(json!({ "seen": true })))
+}
+
+async fn unmark_seen(State(state): State<AppState>, Path((id, key)): Path<(String, String)>) -> AppResult<Json<Value>> {
+    state.database.mark_warning_seen(&id, &key, false)?;
+    Ok(Json(json!({ "seen": false })))
 }
 
 #[derive(Deserialize)]
@@ -362,9 +380,9 @@ fn create_from_import(state: &AppState, report: import::ImportReport, name: Opti
     let id = uuid::Uuid::new_v4().simple().to_string()[..10].to_string();
     let name = name.filter(|name| !name.trim().is_empty()).unwrap_or_else(|| report.name.clone());
     state.database.create_pack(&id, &name, &report.description)?;
-    if let Some(zip) = &report.overrides_zip {
-        state.database.set_overrides(&id, zip)?;
-    }
     let number = state.database.append_revision(&id, &message, &report.lockfile)?;
+    if let Some(zip) = &report.overrides_zip {
+        state.database.set_overrides(&id, number, zip)?;
+    }
     Ok(Json(json!({ "id": id, "revision": number, "report": report })))
 }

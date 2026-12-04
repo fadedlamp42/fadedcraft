@@ -86,6 +86,7 @@ fn migrate(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(ADDED_TABLES)?;
     connection.execute_batch(crate::bundles::TABLES)?;
     connection.execute_batch(crate::db_presets::TABLES)?;
+    connection.execute_batch(crate::db_overrides::TABLES)?;
     connection.execute_batch(crate::fade::TABLES)
 }
 
@@ -229,24 +230,6 @@ impl Database {
                 params![pack_id, number, json],
             )
             .map(|_| ())
-        })
-    }
-
-    /// configs and scripts an imported pack shipped; every export of the pack includes them
-    pub fn set_overrides(&self, pack_id: &str, zip: &[u8]) -> rusqlite::Result<()> {
-        self.with(|c| {
-            c.execute(
-                "INSERT INTO pack_overrides (pack_id, zip) VALUES (?1, ?2) ON CONFLICT(pack_id) DO UPDATE SET zip = ?2",
-                params![pack_id, zip],
-            )
-            .map(|_| ())
-        })
-    }
-
-    pub fn overrides(&self, pack_id: &str) -> rusqlite::Result<Option<Vec<u8>>> {
-        self.with(|c| {
-            c.query_row("SELECT zip FROM pack_overrides WHERE pack_id = ?1", params![pack_id], |row| row.get(0))
-                .optional()
         })
     }
 }

@@ -36,7 +36,7 @@ const INSTALL_ATTEMPTS: usize = 3;
 pub fn stage_pack(hosting: &Hosting, server: &Server, pack: &Pack, revision: &Revision) -> AppResult<()> {
     let directory = hosting.data_directory(&server.id);
     std::fs::create_dir_all(&directory).map_err(|error| anyhow::anyhow!(error))?;
-    let overrides = hosting.database.overrides(&pack.id)?;
+    let overrides = hosting.database.overrides(&pack.id, revision.number)?;
     let bytes = mrpack::build(pack, revision.number, &revision.lockfile, overrides.as_deref())?;
     std::fs::write(directory.join("pack.mrpack"), bytes).map_err(|error| anyhow::anyhow!(error))?;
     Ok(())

@@ -5,7 +5,7 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import preview from '../../.storybook/preview'
 import ModDrawer from '../components/ModDrawer'
-import { brokenRevision, clientFailedRevision, clientJoinedRevision, crashedServer, missingTexturesRevision, onlineServer, pack, projectPage, settings, targets, verifiedPack } from '../storybook/fixtures'
+import { agedServer, agedServerSeen, brokenRevision, clientFailedRevision, clientJoinedRevision, crashedServer, missingTexturesRevision, onlineServer, pack, projectPage, settings, targets, verifiedPack } from '../storybook/fixtures'
 import { requests } from '../storybook/mockApi'
 import Home from './Home'
 import PackDetail from './PackDetail'
@@ -140,6 +140,38 @@ export const CrashedServer = meta.story({
     await expect(canvas.getByTestId('repairs')).toHaveTextContent('install Balm')
     await expect(canvas.getByTestId('diagnosis-incompatible_mods')).toBeInTheDocument()
     await expect(canvas.getAllByTestId('join-address')).toHaveLength(2)
+  },
+})
+
+export const WarningAlreadyNewestCanBeMarkedSeen = meta.story({
+  parameters: {
+    route: { path: '/servers/:id', entry: '/servers/s3' },
+    api: { ...everything, '/api/servers/s3/logs': { lines: [] }, '/api/servers/s3': agedServer, 'PUT /api/packs/a1/seen-warnings': { seen: true } },
+  },
+  render: () => <ServerDetail />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const warning = await canvas.findByTestId('diagnosis-mixin_skipped')
+    // the newest build is already pinned: no "Update" button, and the card says why
+    await expect(warning).toHaveTextContent('nothing to update to')
+    await expect(canvas.queryByTestId('fix-update_mod')).toBeNull()
+    await userEvent.click(canvas.getByTestId('seen-mixin_skipped'))
+    await waitFor(() => expect(requests.some((request) => request.method === 'PUT' && request.path === '/api/packs/a1/seen-warnings/mixin_skipped%3A6b1f0c2a9e44')).toBe(true))
+  },
+})
+
+export const SeenWarningIsFoldedAway = meta.story({
+  parameters: {
+    route: { path: '/servers/:id', entry: '/servers/s3' },
+    api: { ...everything, '/api/servers/s3/logs': { lines: [] }, '/api/servers/s3': agedServerSeen },
+  },
+  render: () => <ServerDetail />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByTestId('seen-warnings')).toHaveTextContent('1 warning you marked as seen')
+    await expect(canvas.queryByTestId('diagnosis-mixin_skipped')).toBeNull()
+    await userEvent.click(canvas.getByTestId('seen-warnings'))
+    await expect(await canvas.findByTestId('diagnosis-mixin_skipped')).toHaveTextContent('Show it again')
   },
 })
 

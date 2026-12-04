@@ -212,3 +212,22 @@ export const projectPage: ProjectPage = {
   members: [{ role: 'Owner', user: { username: 'BlayTheNinth', avatar_url: null } }],
   versions: [{ id: 'v1', name: 'Waystones 21.1.5', version_number: '21.1.5', version_type: 'release', game_versions: ['1.21.1'], loaders: ['fabric'], date_published: '2026-11-15T00:00:00Z', dependencies: [] }],
 }
+
+/** the aged server on the rack: up, with necronomicon's two skipped patches, already the newest build */
+const necronomiconWarning = {
+  id: 'mixin_skipped',
+  severity: 'warning' as const,
+  title: 'A mod skipped one of its optional patches',
+  explanation: 'Mods work by patching Minecraft as it loads. One patch did not fit, but the mod marked it optional, so it was skipped. Necronomicon API already runs the newest build for this Minecraft version, so there is nothing to update to.',
+  evidence: ['[22:33:00] [main/WARN]: Mixin apply for mod necronomicon failed necronomicon-common.mixins.json:item.AnimatedItemNameMixin'],
+  fixes: [{ label: 'Remove Necronomicon API', action: { kind: 'remove_mod' as const, project_id: 'P1Kv5EAO', title: 'Necronomicon API' }, automatic: false }],
+  key: 'mixin_skipped:6b1f0c2a9e44',
+}
+
+export const agedServer: DescribedServer = {
+  ...onlineServer,
+  server: { ...onlineServer.server, id: 's3', name: 'Aged', pack_id: 'a1', revision: 7, loader: 'fabric', game_version: '1.20.1' },
+  diagnoses: [{ ...necronomiconWarning, seen: false }],
+}
+
+export const agedServerSeen: DescribedServer = { ...agedServer, diagnoses: [{ ...necronomiconWarning, seen: true }] }

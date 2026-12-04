@@ -53,7 +53,12 @@ pub fn addresses(state: &AppState, server: &Server) -> Vec<Value> {
 }
 
 pub async fn describe(state: &AppState, server: &Server) -> Value {
-    let diagnoses = if server.ephemeral { vec![] } else { diagnose_server(state, server).await };
+    let found = if server.ephemeral { vec![] } else { diagnose_server(state, server).await };
+    let revision = match (&server.pack_id, server.revision) {
+        (Some(pack_id), Some(number)) => state.database.revision(pack_id, number).ok().flatten(),
+        _ => None,
+    };
+    let diagnoses = crate::diagnosis_review::review(state, server.pack_id.as_deref(), revision.as_ref().map(|revision| &revision.lockfile), found).await;
     let addresses = addresses(state, server);
     json!({
         "server": server,

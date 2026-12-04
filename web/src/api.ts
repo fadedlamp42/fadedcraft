@@ -104,6 +104,10 @@ export interface Diagnosis {
   explanation: string
   evidence: string[]
   fixes: Fix[]
+  /** warnings only: what "mark as seen" remembers for the pack */
+  key?: string | null
+  /** a warning already read and marked as seen for this pack */
+  seen?: boolean
 }
 
 export interface Verification {
@@ -461,6 +465,8 @@ export const api = {
   stopServerIn: (id: string, countdown: Countdown) => post(`/api/servers/${id}/stop`, countdown),
   cancelScheduled: (id: string) => request(`/api/servers/${id}/scheduled`, { method: 'DELETE' }),
   command: (id: string, command: string) => post<{ output: string }>(`/api/servers/${id}/command`, { command }),
+  markWarningSeen: (packId: string, key: string, seen: boolean) =>
+    request<{ seen: boolean }>(`/api/packs/${packId}/seen-warnings/${encodeURIComponent(key)}`, { method: seen ? 'PUT' : 'DELETE' }),
   fixServer: (id: string, action: FixAction, countdown?: Countdown) =>
     post<{ description: string }>(`/api/servers/${id}/fix`, { action, countdown }),
   settings: (id: string) => request<ServerSettings>(`/api/servers/${id}/settings`),

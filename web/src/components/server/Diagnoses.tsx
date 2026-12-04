@@ -4,12 +4,12 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { AlertTriangle, Sparkles, Wrench } from 'lucide-react'
+import { AlertTriangle, Eye, EyeOff, Sparkles, Wrench } from 'lucide-react'
 import { useState } from 'react'
 import { api, type Diagnosis, type Fix } from '../../api'
 import { Badge, Button, Card, useToast } from '../../ui'
 
-export function DiagnosisCard({ diagnosis, onFix, busyFix }: { diagnosis: Diagnosis; onFix?: (fix: Fix) => void; busyFix?: Fix | null }) {
+export function DiagnosisCard({ diagnosis, onFix, busyFix, onSeen }: { diagnosis: Diagnosis; onFix?: (fix: Fix) => void; busyFix?: Fix | null; onSeen?: (seen: boolean) => void }) {
   const [showEvidence, setShowEvidence] = useState(false)
   const fatal = diagnosis.severity === 'fatal'
   return (
@@ -39,6 +39,13 @@ export function DiagnosisCard({ diagnosis, onFix, busyFix }: { diagnosis: Diagno
         </div>
       )}
       {diagnosis.fixes.length === 0 && <div className="pl-6 text-xs text-zinc-500">No fix fadedcraft can apply; the explanation above is the way forward.</div>}
+      {onSeen && diagnosis.key && (
+        <div className="pl-6">
+          <Button size="sm" variant="ghost" data-testid={`seen-${diagnosis.id}`} onClick={() => onSeen(!diagnosis.seen)}>
+            {diagnosis.seen ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />} {diagnosis.seen ? 'Show it again' : 'Mark as seen'}
+          </Button>
+        </div>
+      )}
       {diagnosis.evidence.length > 0 && (
         <div className="pl-6">
           <button className="text-xs text-zinc-500 hover:text-zinc-300" onClick={() => setShowEvidence(!showEvidence)}>
@@ -68,9 +75,10 @@ export function Repairs({ repairs, outcome = 'repaired' }: { repairs: string[]; 
   )
 }
 
-export default function ServerDiagnoses({ serverId, diagnoses, autofix }: { serverId: string; diagnoses: Diagnosis[]; autofix: boolean }) {
+export default function ServerDiagnoses({ serverId, packId, diagnoses, autofix }: { serverId: string; packId: string | null; diagnoses: Diagnosis[]; autofix: boolean }) {
   const toast = useToast()
   const queryClient = useQueryClient()
+  const [showSeen, setShowSeen] = useState(false)
   const apply = useMutation({
     mutationFn: (fix: Fix) => api.fixServer(serverId, fix.action, { delay_seconds: 30, announce: true }),
     onSuccess: (result) => {
@@ -79,16 +87,38 @@ export default function ServerDiagnoses({ serverId, diagnoses, autofix }: { serv
     },
     onError: (error) => toast('red', String(error)),
   })
+  const markSeen = useMutation({
+    mutationFn: ({ key, seen }: { key: string; seen: boolean }) => api.markWarningSeen(packId ?? '', key, seen),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['server', serverId] }),
+    onError: (error) => toast('red', String(error)),
+  })
   if (diagnoses.length === 0) return null
+  const unseen = diagnoses.filter((diagnosis) => !diagnosis.seen)
+  const seen = diagnoses.filter((diagnosis) => diagnosis.seen)
+  const card = (diagnosis: Diagnosis) => (
+    <DiagnosisCard
+      key={diagnosis.key ?? diagnosis.id}
+      diagnosis={diagnosis}
+      onFix={(fix) => apply.mutate(fix)}
+      busyFix={apply.isPending ? apply.variables : null}
+      onSeen={packId && diagnosis.key ? (isSeen) => markSeen.mutate({ key: diagnosis.key!, seen: isSeen }) : undefined}
+    />
+  )
   return (
     <div className="flex flex-col gap-3" data-testid="diagnoses">
-      <div className="flex items-center gap-2 text-sm text-zinc-400">
-        What fadedcraft sees
-        {autofix ? <Badge tone="green">autofix on</Badge> : <Badge>autofix off</Badge>}
-      </div>
-      {diagnoses.map((diagnosis) => (
-        <DiagnosisCard key={diagnosis.id} diagnosis={diagnosis} onFix={(fix) => apply.mutate(fix)} busyFix={apply.isPending ? apply.variables : null} />
-      ))}
+      {unseen.length > 0 && (
+        <div className="flex items-center gap-2 text-sm text-zinc-400">
+          What fadedcraft sees
+          {autofix ? <Badge tone="green">autofix on</Badge> : <Badge>autofix off</Badge>}
+        </div>
+      )}
+      {unseen.map(card)}
+      {seen.length > 0 && (
+        <button className="self-start text-xs text-zinc-500 hover:text-zinc-300" data-testid="seen-warnings" onClick={() => setShowSeen(!showSeen)}>
+          {seen.length} {seen.length === 1 ? 'warning' : 'warnings'} you marked as seen ({showSeen ? 'hide' : 'show'})
+        </button>
+      )}
+      {showSeen && seen.map(card)}
     </div>
   )
 }

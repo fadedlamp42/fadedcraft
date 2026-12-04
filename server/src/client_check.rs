@@ -172,7 +172,7 @@ async fn run(state: &AppState, image: &str, pack: &Pack, revision: &Revision, se
         std::fs::create_dir_all(directory)?;
     }
     note("laying out the client".into()).await;
-    let overrides = state.database.overrides(&pack.id)?;
+    let overrides = state.database.overrides(&pack.id, revision.number)?;
     let staged = stage(&state.http, cache, pack, revision, overrides.as_deref(), game).await?;
     let profile = install_loader(&state.http, &minecraft, revision.lockfile.loader, &revision.lockfile.game_version, loader_version).await?;
     std::fs::write(
