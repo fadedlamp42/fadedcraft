@@ -113,6 +113,8 @@ export const clientFailedRevision: Revision = {
       loader_version: '0.19.5',
       log_excerpt: ['org.spongepowered.asm.mixin.transformer.throwables.MixinTransformerError: An unexpected critical error was encountered', 'Caused by: Critical injection failure: @Inject(method = "render") in partyaddon.mixins.json:WorldMapMixin'],
       diagnoses: [],
+      missing_textures: [],
+      missing_models: [],
     },
   }),
 }
@@ -122,7 +124,26 @@ export const clientJoinedRevision: Revision = {
   ...clientFailedRevision,
   number: 7,
   message: 'remove PartyAddon',
-  verification: verdict('verified', { client: { status: 'joined', reason: null, join_seconds: 96.4, loader_version: '0.19.5', log_excerpt: [], diagnoses: [] } }),
+  verification: verdict('verified', { client: { status: 'joined', reason: null, join_seconds: 96.4, loader_version: '0.19.5', log_excerpt: [], diagnoses: [], missing_textures: [], missing_models: [] } }),
+}
+
+/** joined, but the pack left its menu art behind: the aged r6 title screen */
+export const missingTexturesRevision: Revision = {
+  ...clientFailedRevision,
+  number: 8,
+  message: 'r6 as exported',
+  verification: verdict('verified', {
+    client: {
+      status: 'joined',
+      reason: null,
+      join_seconds: 101.2,
+      loader_version: '0.19.5',
+      log_excerpt: [],
+      diagnoses: [],
+      missing_textures: ['aged:textures/main_menu_background.png', 'aged:textures/main_menu_background_with_aged.png', 'aged:textures/modrinth.png', 'aged:textures/discord.png', 'aged:textures/language.png'],
+      missing_models: ['smallships:natures_spirit_saxaul_brigg#inventory', 'endrem:ancient_portal_frame#eye=end_crystal_eye,facing=south'],
+    },
+  }),
 }
 
 export const crashedServer: DescribedServer = {

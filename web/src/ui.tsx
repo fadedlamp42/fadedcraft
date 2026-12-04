@@ -152,6 +152,12 @@ export function VerificationBadge({ verification }: { verification: Verification
 /** the second verdict: whether a real client with the pack got into the booted server */
 export function ClientBadge({ client }: { client: ClientCheck | null | undefined }) {
   if (!client) return null
+  if (client.status === 'joined' && client.missing_textures.length > 0)
+    return (
+      <Badge tone="amber" testId="client-badge">
+        <Gamepad2 className="size-3" /> client joins, {client.missing_textures.length} missing textures
+      </Badge>
+    )
   if (client.status === 'joined')
     return (
       <Badge tone="green" testId="client-badge">

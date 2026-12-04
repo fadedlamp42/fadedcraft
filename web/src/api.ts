@@ -132,6 +132,10 @@ export interface ClientCheck {
   loader_version: string | null
   log_excerpt: string[]
   diagnoses: Diagnosis[]
+  /** textures the client looked up and did not find: checkerboards for players */
+  missing_textures: string[]
+  /** item or block models the client could not load */
+  missing_models: string[]
 }
 
 export interface RevisionSummary {

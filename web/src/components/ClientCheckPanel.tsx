@@ -11,6 +11,35 @@ const HEADLINE: Record<ClientCheck['status'], string> = {
   skipped: 'No client check ran',
 }
 
+/** "aged:textures/a.png", "aged:textures/b.png" -> { aged: [...] }, so a whole missing folder reads as one line */
+function byNamespace(names: string[]): [string, string[]][] {
+  const groups = new Map<string, string[]>()
+  for (const name of names) {
+    const namespace = name.split(':')[0]
+    groups.set(namespace, [...(groups.get(namespace) ?? []), name])
+  }
+  return [...groups.entries()].sort((a, b) => b[1].length - a[1].length)
+}
+
+function MissingAssets({ title, explanation, names, testId }: { title: string; explanation: string; names: string[]; testId: string }) {
+  if (names.length === 0) return null
+  return (
+    <div data-testid={testId} className="mt-3 rounded-lg border border-amber-500/30 p-3">
+      <div className="text-sm font-medium text-amber-200">
+        {title} ({names.length})
+      </div>
+      <div className="mt-1 text-xs text-zinc-400">{explanation}</div>
+      <ul className="mt-2 flex flex-col gap-1">
+        {byNamespace(names).map(([namespace, inGroup]) => (
+          <li key={namespace} className="text-xs text-zinc-300">
+            <span className="font-semibold">{namespace}</span> ({inGroup.length}): <span className="break-all text-zinc-500">{inGroup.slice(0, 4).join(', ')}{inGroup.length > 4 ? ', ...' : ''}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 /** shown under the server verdict once the server half passed; nothing for verdicts from before client checks */
 export function ClientCheckPanel({ client }: { client: ClientCheck | null | undefined }) {
   if (!client) return null
@@ -34,6 +63,18 @@ export function ClientCheckPanel({ client }: { client: ClientCheck | null | unde
           ))}
         </div>
       )}
+      <MissingAssets
+        testId="missing-textures"
+        title="Missing textures"
+        explanation="Players see a purple-and-black checkerboard wherever these are used. A whole namespace missing usually means the pack left a folder of its own resources behind."
+        names={client.missing_textures ?? []}
+      />
+      <MissingAssets
+        testId="missing-models"
+        title="Missing models"
+        explanation="These items or block variants show as a checkerboard cube or not at all; often a compatibility add-on for a mod the pack does not have."
+        names={client.missing_models ?? []}
+      />
       {client.log_excerpt.length > 0 && (
         <>
           <div className="mt-3 text-xs font-semibold text-zinc-400">What the client said</div>

@@ -5,7 +5,7 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import preview from '../../.storybook/preview'
 import ModDrawer from '../components/ModDrawer'
-import { brokenRevision, clientFailedRevision, clientJoinedRevision, crashedServer, onlineServer, pack, projectPage, settings, targets, verifiedPack } from '../storybook/fixtures'
+import { brokenRevision, clientFailedRevision, clientJoinedRevision, crashedServer, missingTexturesRevision, onlineServer, pack, projectPage, settings, targets, verifiedPack } from '../storybook/fixtures'
 import { requests } from '../storybook/mockApi'
 import Home from './Home'
 import PackDetail from './PackDetail'
@@ -104,6 +104,27 @@ export const BothHalvesPass = meta.story({
     await expect(await canvas.findByTestId('client-check')).toHaveTextContent('joined and stayed in')
     await expect(canvas.getByTestId('client-check')).toHaveTextContent('loader 0.19.5')
     await expect(canvas.getByTestId('client-check')).toHaveTextContent('joined in 96s')
+  },
+})
+
+export const ClientJoinsWithMissingTextures = meta.story({
+  parameters: {
+    route: { path: '/packs/:id', entry: '/packs/p2' },
+    api: {
+      ...everything,
+      '/api/packs/p2/revisions/8': missingTexturesRevision,
+      '/api/packs/p2': { pack: { ...verifiedPack, latest_revision: 8, latest: summary(missingTexturesRevision) }, revisions: [summary(missingTexturesRevision)] },
+    },
+  },
+  render: () => <PackDetail />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    // it joined, and the checkerboard menu is still called out by name
+    await expect(await canvas.findByTestId('client-check')).toHaveTextContent('joined and stayed in')
+    await expect(canvas.getByTestId('missing-textures')).toHaveTextContent('Missing textures (5)')
+    await expect(canvas.getByTestId('missing-textures')).toHaveTextContent('aged (5)')
+    await expect(canvas.getByTestId('missing-models')).toHaveTextContent('smallships (1)')
+    await expect(canvas.getAllByTestId('client-badge')[0]).toHaveTextContent('5 missing textures')
   },
 })
 
