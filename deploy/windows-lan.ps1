@@ -7,18 +7,36 @@
 # the address to C:\ProgramData\fadedcraft\lan-address so fadedcraft can show it.
 #
 # idempotent: run it at startup and every 30 minutes (install it with -Install),
-# so a new DHCP address is picked up. needs an elevated shell.
+# so a new DHCP address is picked up. -Uninstall removes the task, the forwards,
+# the firewall rule and the address file (fadedcraft moved to another machine).
+# needs an elevated shell.
 
 param(
     [int]$FirstPort = 25565,
     [int]$Count = 20,
-    [switch]$Install
+    [switch]$Install,
+    [switch]$Uninstall
 )
 
 $ErrorActionPreference = 'Stop'
 $lastPort = $FirstPort + $Count - 1
 $stateDirectory = 'C:\ProgramData\fadedcraft'
 $ruleName = 'fadedcraft game ports (local network)'
+
+if ($Uninstall) {
+    Unregister-ScheduledTask -TaskName 'fadedcraft LAN forward' -Confirm:$false -ErrorAction SilentlyContinue
+    $existing = netsh interface portproxy show v4tov4 | Select-String '^\s*(\S+)\s+(\d+)\s+(\S+)\s+(\d+)' | ForEach-Object { $_.Matches[0] }
+    foreach ($rule in $existing) {
+        $port = [int]$rule.Groups[2].Value
+        if ($port -ge $FirstPort -and $port -le $lastPort) {
+            netsh interface portproxy delete v4tov4 listenaddress=$($rule.Groups[1].Value) listenport=$port | Out-Null
+        }
+    }
+    Remove-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue
+    Remove-Item -Force -ErrorAction SilentlyContinue "$stateDirectory\lan-address", "$stateDirectory\windows-lan.ps1"
+    Write-Output 'removed the fadedcraft LAN forward'
+    return
+}
 
 if ($Install) {
     New-Item -ItemType Directory -Force -Path $stateDirectory | Out-Null

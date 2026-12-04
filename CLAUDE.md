@@ -88,7 +88,7 @@ WSL2 is behind its own NAT: a game port published inside WSL reaches Windows on 
 powershell -ExecutionPolicy Bypass -File deploy\windows-lan.ps1 -Install   # 25565-25584 by default; -FirstPort/-Count to change
 ```
 
-It registers the scheduled task "fadedcraft LAN forward" (SYSTEM, at startup and every 30 minutes, so a new DHCP address is followed). Then point fadedcraft at the address file: `FADEDCRAFT_LAN_ADDRESS_FILE=/mnt/c/ProgramData/fadedcraft/lan-address` in `~/.config/fadedcraft.env`. Check from another machine with any server list ping to `<lan address>:25565`.
+It registers the scheduled task "fadedcraft LAN forward" (SYSTEM, at startup and every 30 minutes, so a new DHCP address is followed); `-Uninstall` removes the task, the forwards, the firewall rule and the address file when fadedcraft leaves the PC. Then point fadedcraft at the address file: `FADEDCRAFT_LAN_ADDRESS_FILE=/mnt/c/ProgramData/fadedcraft/lan-address` in `~/.config/fadedcraft.env`. Check from another machine with any server list ping to `<lan address>:25565`.
 
 ## backups
 
