@@ -1,8 +1,9 @@
 //! sleeping servers: after a while with nobody on, a server is saved, backed
 //! up and stopped, so its memory goes back to the pc, and a stand-in
 //! (`wake.rs`) answers on its port. someone joining wakes it: a pack that wakes
-//! within the hold limit keeps the player on "Connecting..." and passes them
-//! through; a slower one tells them to rejoin in a moment.
+//! within the hold limit keeps the player on "Logging in..." (asking them a
+//! keep-alive question every few seconds) and passes them through; a slower
+//! one tells them to rejoin in a moment.
 //!
 //! the real minecraft pause (1.21.2+) and the docker image's auto-pause both
 //! keep the server's memory, which is what this pc is short of; that is why a
@@ -19,7 +20,7 @@ use crate::error::AppResult;
 use crate::model::Server;
 use crate::monitor::Phase;
 use crate::state::AppState;
-use crate::wake::{self, Sleeper, HOLD_LIMIT};
+use crate::wake::{self, Joiner, Sleeper};
 
 /// the running stand-in of each sleeping server
 fn stand_ins() -> &'static Mutex<HashMap<String, JoinHandle<()>>> {
@@ -114,10 +115,10 @@ pub fn stand_in(state: &AppState, server: &Server) {
         let sleeper = sleeper_for(&state, &server);
         loop {
             match wake::wait_for_a_join(&sleeper).await {
-                Ok((client, sent)) => {
+                Ok(joiner) => {
                     // this task is the one waking it: take it off the map so the start does not abort it
                     stand_ins().lock().expect("stand-in map").remove(&server.id);
-                    wake_for_visitor(&state, &server, client, sent).await;
+                    wake_for_visitor(&state, &server, joiner).await;
                     return;
                 }
                 Err(error) => {
@@ -133,9 +134,10 @@ pub fn stand_in(state: &AppState, server: &Server) {
 }
 
 /// a player arrived at a sleeping server: start it, and hold them or tell them to rejoin
-async fn wake_for_visitor(state: &AppState, server: &Server, mut client: tokio::net::TcpStream, sent: Vec<u8>) {
+async fn wake_for_visitor(state: &AppState, server: &Server, joiner: Joiner) {
+    let Joiner { stream: mut client, sent, protocol } = joiner;
     let note = |line: String| async move { state.hosting.note(&server.id, format!("[fadedcraft] {line}")).await };
-    let hold = server.wake_seconds.is_some_and(|seconds| seconds < HOLD_LIMIT.as_secs_f64());
+    let hold = wake::can_hold(server.wake_seconds, protocol);
     if !hold {
         let about = server.wake_seconds.map(|seconds| format!("about {} seconds", (seconds / 10.0).ceil() as u64 * 10)).unwrap_or_else(|| "a minute or so".into());
         let _ = client.write_all(&wake::disconnect(&format!("Waking {} up, it takes {about}. Rejoin then!", server.name))).await;
@@ -151,13 +153,25 @@ async fn wake_for_visitor(state: &AppState, server: &Server, mut client: tokio::
     if !hold {
         return;
     }
-    let deadline = tokio::time::Instant::now() + HOLD_LIMIT;
+    let started = tokio::time::Instant::now();
+    let deadline = started + wake::hold_limit(protocol);
+    let mut last_question = started;
+    let mut message_id = 0;
     while tokio::time::Instant::now() < deadline {
         if state.hosting.status(&server.id).await.phase == Phase::Ready {
             if let Err(error) = wake::pass_through(client, sent, server.port).await {
                 tracing::debug!(server = %server.id, "held player: {error}");
             }
             return;
+        }
+        if wake::answers_keep_alive(protocol) && last_question.elapsed() >= wake::KEEP_ALIVE_EVERY {
+            message_id += 1;
+            last_question = tokio::time::Instant::now();
+            if let Err(error) = wake::keep_alive(&mut client, message_id).await {
+                // they gave up or their client does not answer; the server keeps waking for their next try
+                note(format!("the held player left while it woke ({error})")).await;
+                return;
+            }
         }
         tokio::time::sleep(Duration::from_millis(400)).await;
     }

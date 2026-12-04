@@ -23,7 +23,7 @@ fadedcraft builds Minecraft modpacks that are proven to boot, and hosts them as 
 
 ## Verify and autofix
 
-- Verify boots the pack on a real throwaway server and waits for Minecraft to say "Done" and answer a ping. That is what "boots in 12s" means. It proves the server side works; players still need the same mods (the .mrpack).
+- Verify boots the pack on a real throwaway server and waits for Minecraft to say "Done" and answer a ping. That is what "boots in 12s" means. Then a real client with the same pack joins that server and has to stay in: "client joins" means the players' side loads too (every mod and patch; it draws nothing, so shaders are not tested). "client fails" shows what the client said. Fabric and Quilt packs only so far; others say "client not checked". Players still need the same mods (the .mrpack).
 - With autofix on, a failed boot is diagnosed. Fixes that change the server (more memory, another Java version) apply directly. Fixes that change the pack (install a missing library, swap a mod to a compatible file) become a new revision. Each step is listed under "What autofix tried" or "Autofix repaired this".
 - Removing a mod the person chose is never automatic. When removal is the only fix, fadedcraft first tries other builds of the mod, then the pack without it, on a throwaway server, and shows "Tested for you, waiting for your approval" with an Approve button only on options that booted.
 - Hosted servers have autofix too (on by default, switchable in Settings): it repairs a crash it recognizes and boots again, at most 5 times in a row, backing the world up first when the pack changes.
@@ -45,7 +45,7 @@ list_servers gives every server's state, players (names, and how many of the max
 
 ## Sleeping servers
 
-A server with nobody on for its sleep time (30 minutes unless changed in its Settings tab; "never" turns it off) saves, backs up and stops, which frees its memory. It shows as "sleeping". While asleep, fadedcraft answers on its port: the Minecraft server list says "<name> is sleeping, join to wake it", and joining wakes it. A pack that started in under 25 seconds last time holds the player on "Connecting..." and lets them in when it is up; a slower one tells them to rejoin in about how long it takes. The join addresses never change. "Wake now" on the server page (or a start card from you) wakes it without anyone joining. Previews never sleep. Before sleeping, the server's own player count is checked, so nobody gets cut off.
+A server with nobody on for its sleep time (30 minutes unless changed in its Settings tab; "never" turns it off) saves, backs up and stops, which frees its memory. It shows as "sleeping". While asleep, fadedcraft answers on its port: the Minecraft server list says "<name> is sleeping, join to wake it", and joining wakes it. A pack that started in under 75 seconds last time holds the player on "Logging in..." and lets them in when it is up (25 seconds for Minecraft 1.12 and older); a slower one tells them to rejoin in about how long it takes. The join addresses never change. "Wake now" on the server page (or a start card from you) wakes it without anyone joining. Previews never sleep. Before sleeping, the server's own player count is checked, so nobody gets cut off.
 
 ## Backups
 
