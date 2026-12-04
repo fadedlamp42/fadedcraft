@@ -156,11 +156,9 @@ pub async fn join(state: &AppState, pack: &Pack, revision: &Revision, server: &S
     check.loader_version = Some(loader_version);
     // menu art the pack's own config points at and nothing in the pack provides; a headless
     // client joining straight in never draws the title screen, so its log cannot say this
-    for missing in missing_menu_art(&game) {
-        if !check.missing_textures.contains(&missing) {
-            check.missing_textures.insert(0, missing);
-        }
-    }
+    let mut textures = missing_menu_art(&game);
+    textures.extend(check.missing_textures.drain(..).filter(|texture| !textures.contains(texture)).collect::<Vec<_>>());
+    check.missing_textures = textures;
     let _ = state.hosting.docker.remove_container(&container_name(&server.id), Some(RemoveContainerOptions { force: true, ..Default::default() })).await;
     let _ = std::fs::remove_dir_all(&game);
     check
