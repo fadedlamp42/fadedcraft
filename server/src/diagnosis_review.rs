@@ -43,6 +43,11 @@ pub fn warning_key(diagnosis: &Diagnosis) -> String {
     format!("{}:{digest}", diagnosis.id)
 }
 
+/// the explanation without its sentences promising a newer build, which the next sentence rules out
+pub fn without_newer_build_hope(explanation: &str) -> String {
+    explanation.split_inclusive(". ").filter(|sentence| !sentence.contains("newer build")).collect::<String>().trim_end().to_string()
+}
+
 /// the build an "Update" would move to: the newest release, else the newest of anything (the resolver's choice)
 pub fn update_target(versions: &[Version]) -> Option<&Version> {
     let newest_release = versions.iter().filter(|version| version.version_type == "release").max_by(|a, b| a.date_published.cmp(&b.date_published));
@@ -74,7 +79,7 @@ pub async fn review(state: &AppState, pack_id: Option<&str>, lockfile: Option<&L
             }
             diagnosis.fixes = kept;
             if !newest_titles.is_empty() {
-                diagnosis.explanation = format!("{} {} already runs the newest build for this Minecraft version, so there is nothing to update to.", diagnosis.explanation, newest_titles.join(" and "));
+                diagnosis.explanation = format!("{} {} already runs the newest build for this Minecraft version, so there is nothing to update to.", without_newer_build_hope(&diagnosis.explanation), newest_titles.join(" and "));
             }
         }
         let key = (diagnosis.severity == Severity::Warning).then(|| warning_key(&diagnosis));
@@ -107,6 +112,14 @@ mod tests {
         assert!(warning_key(&first).starts_with("mixin_skipped:"));
         let other = warning(&["[22:33:00] [main/WARN]: Mixin apply for mod lithium failed lithium.mixins.json:SomethingElse"]);
         assert_ne!(warning_key(&first), warning_key(&other));
+    }
+
+    #[test]
+    fn the_newer_build_hope_goes_when_the_newest_build_is_already_there() {
+        let skipped = "One patch did not fit, so it was skipped. Usually harmless: at most one small feature is missing. A newer build may fix it.";
+        assert_eq!(without_newer_build_hope(skipped), "One patch did not fit, so it was skipped. Usually harmless: at most one small feature is missing.");
+        let failed = "One patch no longer fits. A newer build of the mod often fixes it; otherwise it has to go.";
+        assert_eq!(without_newer_build_hope(failed), "One patch no longer fits.");
     }
 
     fn version(id: &str, kind: &str, date: &str) -> Version {
