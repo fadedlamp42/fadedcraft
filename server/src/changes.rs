@@ -158,6 +158,20 @@ fn keep_pinned_files_modrinth_cannot_relist(before: &Lockfile, removed: &[String
     resolution.mods.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
 }
 
+/// a mod whose pinned version did not change keeps its previous entry
+/// exactly. resolving rebuilds every entry from modrinth's project data, which
+/// silently rewrote what the pack itself had decided: an imported pack's
+/// client/server sides (Aged: 102 mods changed side and 28 vanished from the
+/// client when PartyAddon was removed) and file names, including a jar its
+/// author had switched off as `.jar.disabled`, which came back on.
+fn keep_unchanged_entries(before: &Lockfile, resolution: &mut Resolution) {
+    for entry in resolution.mods.iter_mut() {
+        if let Some(previous) = before.mods.iter().find(|old| old.project_id == entry.project_id && old.version_id == entry.version_id) {
+            *entry = previous.clone();
+        }
+    }
+}
+
 /// apply an edit to `base` (None for a brand-new pack) without writing anything
 pub async fn propose<S: Source>(
     source: &S,
@@ -200,6 +214,7 @@ pub async fn propose<S: Source>(
     if same_target && !edit.update_all {
         keep_pinned_files_modrinth_cannot_relist(&before, &edit.remove, &mut resolution);
     }
+    keep_unchanged_entries(&before, &mut resolution);
     let loader_version = match (same_target && !edit.update_all, before.loader_version.clone()) {
         (true, Some(pinned)) => Some(pinned),
         _ => latest_loader_version(http, loader, &game_version).await?,
@@ -267,5 +282,23 @@ mod pinned_file_tests {
         // qsl was already missing under the same doorsmod version; newlib is a new problem
         let still: Vec<&str> = resolution.unavailable.iter().map(|entry| entry.title.as_str()).collect();
         assert_eq!(still, vec!["newlib"]);
+    }
+
+    #[test]
+    fn an_unchanged_mod_keeps_the_sides_and_file_name_the_pack_chose() {
+        let mut chosen = pinned("jobs");
+        chosen.file_name = "jobs.jar.disabled".into();
+        chosen.client_side = SideSupport::Required;
+        let mut updated = pinned("sodium");
+        updated.version_id = "v-sodium-old".into();
+        let before = Lockfile { game_version: "1.20.1".into(), loader: Loader::Fabric, loader_version: None, mods: vec![chosen.clone(), updated], extra_files: vec![] };
+        // what modrinth's project data rebuilds: other sides, the plain file name
+        let mut rebuilt = pinned("jobs");
+        rebuilt.client_side = SideSupport::Unsupported;
+        let mut resolution = Resolution { mods: vec![rebuilt, pinned("sodium")], unavailable: vec![], conflicts: vec![] };
+        keep_unchanged_entries(&before, &mut resolution);
+        assert_eq!(resolution.mods[0], chosen);
+        // a mod whose version really changed takes the new entry
+        assert_eq!(resolution.mods[1].version_id, "v-sodium");
     }
 }
