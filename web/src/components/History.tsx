@@ -4,7 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { ArrowRight, Eye, Minus, Plus, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
 import { api, type RevisionSummary } from '../api'
-import { Badge, Button, Card, LoaderBadge, VerificationBadge, useToast } from '../ui'
+import { Badge, Button, Card, ClientBadge, LoaderBadge, VerificationBadge, useToast } from '../ui'
 
 function DiffLine({ packId, from, to }: { packId: string; from: number; to: number }) {
   const diff = useQuery({ queryKey: ['diff', packId, from, to], queryFn: () => api.diff(packId, from, to) })
@@ -72,6 +72,7 @@ export default function History({
                 <LoaderBadge loader={revision.loader} version={revision.game_version} />
                 <span className="text-xs text-zinc-500">{revision.mod_count} mods</span>
                 <VerificationBadge verification={revision.verification} />
+                {revision.verification?.status !== 'running' && <ClientBadge client={revision.verification?.client} />}
               </div>
               <div className="text-xs text-zinc-500">{new Date(revision.created_at).toLocaleString()}</div>
               {index < revisions.length - 1 && <DiffLine packId={packId} from={revisions[index + 1].number} to={revision.number} />}

@@ -215,6 +215,9 @@ pub struct Verification {
     /// gentler options and removals, each proven by a trial boot, waiting for approval
     #[serde(default)]
     pub tested_options: Vec<crate::trials::TestedOption>,
+    /// the client half: a real client joined the booted server and stayed in (None before client checks existed, or while the server half failed)
+    #[serde(default)]
+    pub client: Option<crate::client_check::ClientCheck>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

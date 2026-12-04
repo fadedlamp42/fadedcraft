@@ -37,6 +37,12 @@ pub struct Config {
     pub ai_model: String,
     /// dollars Fade may spend per day before he is "too tired" to answer
     pub ai_daily_cap_usd: f64,
+    /// the image verification starts a headless client from; None turns client checks off
+    pub client_test_image: Option<String>,
+    /// the client container's hard memory cap, docker notation ("12g"); no swap past it
+    pub client_test_memory: String,
+    /// headlessmc's state, the shared minecraft directory and downloaded files, kept between checks
+    pub client_test_cache: PathBuf,
 }
 
 impl Config {
@@ -69,6 +75,13 @@ impl Config {
             }),
             ai_model: variable("FADEDCRAFT_AI_MODEL").unwrap_or_else(|| "deepseek-flash".into()),
             ai_daily_cap_usd: variable("FADEDCRAFT_AI_DAILY_CAP_USD").and_then(|value| value.parse().ok()).unwrap_or(1.0),
+            client_test_image: match variable("FADEDCRAFT_CLIENT_TEST_IMAGE") {
+                Some(off) if off == "off" => None,
+                Some(image) => Some(image),
+                None => Some("fadedcraft-client-test:latest".into()),
+            },
+            client_test_memory: variable("FADEDCRAFT_CLIENT_TEST_MEMORY").unwrap_or_else(|| "12g".into()),
+            client_test_cache: variable("FADEDCRAFT_CLIENT_TEST_CACHE").map(PathBuf::from).unwrap_or_else(|| home_directory().join(".fadedcraft/client-test")),
             data_directory,
         }
     }

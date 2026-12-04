@@ -5,7 +5,7 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import preview from '../../.storybook/preview'
 import ModDrawer from '../components/ModDrawer'
-import { brokenRevision, crashedServer, onlineServer, pack, projectPage, settings, targets, verifiedPack } from '../storybook/fixtures'
+import { brokenRevision, clientFailedRevision, clientJoinedRevision, crashedServer, onlineServer, pack, projectPage, settings, targets, verifiedPack } from '../storybook/fixtures'
 import { requests } from '../storybook/mockApi'
 import Home from './Home'
 import PackDetail from './PackDetail'
@@ -64,6 +64,46 @@ export const BrokenPackWithTestedOptions = meta.story({
     await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.path === '/api/packs/p1/revisions/4/fix')).toBe(true))
     const posted = requests.find((request) => request.path === '/api/packs/p1/revisions/4/fix')
     await expect(posted?.body).toEqual({ action: { kind: 'remove_mod', project_id: 'id-createaddition', title: 'Create Crafts & Additions' } })
+  },
+})
+
+const summary = (revision: typeof clientFailedRevision) => ({ number: revision.number, message: revision.message, created_at: revision.created_at, game_version: '1.20.1', loader: 'fabric' as const, mod_count: 259, verification: revision.verification })
+
+export const ClientHalfFails = meta.story({
+  parameters: {
+    route: { path: '/packs/:id', entry: '/packs/p2' },
+    api: {
+      ...everything,
+      '/api/packs/p2/revisions/6': clientFailedRevision,
+      '/api/packs/p2': { pack: { ...verifiedPack, latest_revision: 6, latest: summary(clientFailedRevision) }, revisions: [summary(clientFailedRevision)] },
+    },
+  },
+  render: () => <PackDetail />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    // the server half passed, and the panel still says the client could not play
+    await expect(await canvas.findByTestId('verification')).toHaveTextContent('r6 boots')
+    await expect(canvas.getByTestId('client-check')).toHaveTextContent('could not play')
+    await expect(canvas.getByTestId('client-check')).toHaveTextContent('partyaddon.mixins.json')
+    await expect(canvas.getAllByTestId('client-badge')[0]).toHaveTextContent('client fails')
+  },
+})
+
+export const BothHalvesPass = meta.story({
+  parameters: {
+    route: { path: '/packs/:id', entry: '/packs/p2' },
+    api: {
+      ...everything,
+      '/api/packs/p2/revisions/7': clientJoinedRevision,
+      '/api/packs/p2': { pack: { ...verifiedPack, latest_revision: 7, latest: summary(clientJoinedRevision) }, revisions: [summary(clientJoinedRevision), summary(clientFailedRevision)] },
+    },
+  },
+  render: () => <PackDetail />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByTestId('client-check')).toHaveTextContent('joined and stayed in')
+    await expect(canvas.getByTestId('client-check')).toHaveTextContent('loader 0.19.5')
+    await expect(canvas.getByTestId('client-check')).toHaveTextContent('joined in 96s')
   },
 })
 

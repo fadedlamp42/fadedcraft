@@ -1,9 +1,9 @@
 // small presentational pieces shared by every page
 
 import { clsx } from 'clsx'
-import { CheckCircle2, CircleDashed, Loader2, XCircle } from 'lucide-react'
+import { CheckCircle2, CircleDashed, Gamepad2, Loader2, XCircle } from 'lucide-react'
 import { createContext, useCallback, useContext, useState, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react'
-import type { Loader, Phase, Side, Verification } from './api'
+import type { ClientCheck, Loader, Phase, Side, Verification } from './api'
 import { loaderLabel } from './api'
 
 export function Button({
@@ -133,7 +133,7 @@ export function VerificationBadge({ verification }: { verification: Verification
   if (verification.status === 'running')
     return (
       <Badge tone="amber">
-        <Loader2 className="size-3 animate-spin" /> verifying
+        <Loader2 className="size-3 animate-spin" /> {verification.boot_seconds !== null ? 'server boots; client joining' : 'verifying'}
       </Badge>
     )
   if (verification.status === 'verified')
@@ -145,6 +145,28 @@ export function VerificationBadge({ verification }: { verification: Verification
   return (
     <Badge tone="red">
       <XCircle className="size-3" /> broken
+    </Badge>
+  )
+}
+
+/** the second verdict: whether a real client with the pack got into the booted server */
+export function ClientBadge({ client }: { client: ClientCheck | null | undefined }) {
+  if (!client) return null
+  if (client.status === 'joined')
+    return (
+      <Badge tone="green" testId="client-badge">
+        <Gamepad2 className="size-3" /> client joins
+      </Badge>
+    )
+  if (client.status === 'failed')
+    return (
+      <Badge tone="red" testId="client-badge">
+        <Gamepad2 className="size-3" /> client fails
+      </Badge>
+    )
+  return (
+    <Badge testId="client-badge">
+      <Gamepad2 className="size-3" /> client not checked
     </Badge>
   )
 }

@@ -52,7 +52,7 @@ export const GLOSSARY: Record<string, Entry> = {
   },
   verify: {
     term: 'Verify',
-    short: 'Boot the pack on a real throwaway server and prove it starts and answers. With autofix on, fadedcraft repairs what it can along the way.',
+    short: 'Boot the pack on a real throwaway server and prove it starts and answers, then have a real client with the same pack join it. With autofix on, fadedcraft repairs what it can along the way.',
   },
   autofix: {
     term: 'Autofix',

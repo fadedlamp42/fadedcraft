@@ -57,6 +57,8 @@ pub async fn run(state: &AppState, pack: &Pack, base: &Revision, server: &Server
             boots += 1;
             let candidate_revision = Revision { lockfile, ..base.clone() };
             let verdict = crate::verify::boot_once(&state.hosting, pack, &candidate_revision, server).await;
+            // a trial only asks whether it boots; free its memory before the next one
+            let _ = state.hosting.stop(&server.id).await;
             let boots_now = verdict.status == VerificationStatus::Verified;
             let note = if boots_now { cost } else { verdict.reason.unwrap_or_else(|| "still does not boot".into()) };
             results.push(TestedOption { label: option.label, action: option.action, boots: boots_now, note });

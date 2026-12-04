@@ -3,8 +3,8 @@
 import { Boxes } from 'lucide-react'
 import { expect, fn, userEvent, within } from 'storybook/test'
 import preview from '../.storybook/preview'
-import { verifiedPack, brokenRevision } from './storybook/fixtures'
-import { Badge, Button, Card, Empty, LoaderBadge, PhaseBadge, SideBadges, VerificationBadge, useToast } from './ui'
+import { brokenRevision, clientFailedRevision, clientJoinedRevision, verifiedPack } from './storybook/fixtures'
+import { Badge, Button, Card, ClientBadge, Empty, LoaderBadge, PhaseBadge, SideBadges, VerificationBadge, useToast } from './ui'
 
 const meta = preview.meta({ title: 'UI/Building blocks' })
 
@@ -58,6 +58,9 @@ export const Badges = meta.story({
         <VerificationBadge verification={null} />
         <VerificationBadge verification={verifiedPack.latest!.verification} />
         <VerificationBadge verification={brokenRevision.verification} />
+        <ClientBadge client={clientJoinedRevision.verification!.client} />
+        <ClientBadge client={clientFailedRevision.verification!.client} />
+        <ClientBadge client={{ status: 'skipped', reason: 'client checks cover Fabric and Quilt packs so far', join_seconds: null, loader_version: null, log_excerpt: [], diagnoses: [] }} />
         <SideBadges client="required" server="unsupported" />
         <SideBadges client="optional" server="required" />
       </div>

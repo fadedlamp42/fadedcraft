@@ -119,6 +119,19 @@ export interface Verification {
   repairs: string[]
   diagnoses: Diagnosis[]
   tested_options: TestedOption[]
+  /** the client half: a real client with the pack joined the booted server and stayed in */
+  client: ClientCheck | null
+}
+
+export interface ClientCheck {
+  status: 'joined' | 'failed' | 'skipped'
+  /** why it failed or was skipped, in plain words */
+  reason: string | null
+  join_seconds: number | null
+  /** the loader version the client ran: the pack's own */
+  loader_version: string | null
+  log_excerpt: string[]
+  diagnoses: Diagnosis[]
 }
 
 export interface RevisionSummary {

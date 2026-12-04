@@ -10,6 +10,8 @@ mod autofix;
 mod backups;
 mod bundles;
 mod changes;
+mod client_check;
+mod client_stage;
 mod config;
 mod db;
 mod db_servers;

@@ -69,6 +69,7 @@ const verdict = (status: Verification['status'], extra: Partial<Verification> = 
   repairs: [],
   diagnoses: [],
   tested_options: [],
+  client: null,
   ...extra,
 })
 
@@ -95,6 +96,33 @@ export const verifiedPack: Pack = {
   id: 'p2',
   name: 'Cozy Survival',
   latest: { ...pack.latest!, loader: 'fabric', game_version: '1.21.1', mod_count: 9, verification: verdict('verified') },
+}
+
+/** a fabric pack whose server boots but whose client crashes on a client-only mod */
+export const clientFailedRevision: Revision = {
+  pack_id: 'p2',
+  number: 6,
+  message: 'add PartyAddon',
+  created_at: '2026-12-04T06:10:00Z',
+  lockfile: { game_version: '1.20.1', loader: 'fabric', loader_version: '0.19.5', mods: [] },
+  verification: verdict('verified', {
+    client: {
+      status: 'failed',
+      reason: 'the client exited (code 255)',
+      join_seconds: null,
+      loader_version: '0.19.5',
+      log_excerpt: ['org.spongepowered.asm.mixin.transformer.throwables.MixinTransformerError: An unexpected critical error was encountered', 'Caused by: Critical injection failure: @Inject(method = "render") in partyaddon.mixins.json:WorldMapMixin'],
+      diagnoses: [],
+    },
+  }),
+}
+
+/** the same pack with the mod gone: both halves pass */
+export const clientJoinedRevision: Revision = {
+  ...clientFailedRevision,
+  number: 7,
+  message: 'remove PartyAddon',
+  verification: verdict('verified', { client: { status: 'joined', reason: null, join_seconds: 96.4, loader_version: '0.19.5', log_excerpt: [], diagnoses: [] } }),
 }
 
 export const crashedServer: DescribedServer = {

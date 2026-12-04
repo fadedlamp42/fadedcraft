@@ -9,8 +9,9 @@
 //! history shows what broke and what repaired it.
 //!
 //! "verified" means a real minecraft server loaded every mod in the lockfile
-//! and answered a server list ping. it does not mean the client side works;
-//! client-only mods are skipped by the server, exactly as in the real pack.
+//! and answered a server list ping. the client half (`client_check.rs`) then
+//! has a real client with the same pack join that server and stay in; its
+//! result is a second verdict beside the first, `Verification::client`.
 
 use std::time::{Duration, Instant};
 
@@ -55,6 +56,7 @@ fn verdict(status: VerificationStatus, reason: Option<String>, log_excerpt: Vec<
         repairs: vec![],
         diagnoses: vec![],
         tested_options: vec![],
+        client: None,
     }
 }
 
@@ -75,6 +77,9 @@ pub async fn verify(state: AppState, mut pack: Pack, mut revision: Revision, mut
         let mut result = boot_once(&state.hosting, &pack, &revision, &server).await;
         if result.status == VerificationStatus::Verified {
             result.repairs = repairs.clone();
+            // the server half is proven: say so while the client half runs against the same server
+            let _ = state.database.set_verification(&pack.id, revision.number, &Verification { status: VerificationStatus::Running, ..result.clone() });
+            result.client = Some(crate::client_check::join(&state, &pack, &revision, &server).await);
             let _ = state.database.set_verification(&pack.id, revision.number, &result);
             break;
         }
@@ -207,6 +212,15 @@ async fn attempt_boot(hosting: &Hosting, pack: &Pack, revision: &Revision, serve
     if let Err(error) = stage_pack(hosting, server, pack, revision) {
         return (broken(format!("could not write the pack: {error}"), vec![]), false);
     }
+    if server.ephemeral {
+        // the client check joins with an offline account; a throwaway server has nobody to protect
+        let path = hosting.data_directory(&server.id).join("server.properties");
+        let mut file = PropertiesFile::parse(&std::fs::read_to_string(&path).unwrap_or_default());
+        file.set("online-mode", "false");
+        if let Err(error) = std::fs::write(&path, file.render()) {
+            return (broken(format!("could not write server.properties: {error}"), vec![]), false);
+        }
+    }
     if let Err(error) = hosting.launch(server).await {
         return (broken(format!("could not start the server: {error}"), vec![]), true);
     }
@@ -253,8 +267,7 @@ async fn attempt_boot(hosting: &Hosting, pack: &Pack, revision: &Revision, serve
     verified.boot_seconds = status.boot_seconds;
     verified.loaded_mods = status.loaded_mods.clone();
     verified.ping = Some(answer);
-    // the server stays up while the caller decides what is next; stop it now so its memory is free
-    let _ = hosting.stop(&server.id).await;
+    // left running: the caller removes the server once the client half has joined it
     (verified, false)
 }
 

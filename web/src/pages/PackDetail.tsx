@@ -16,7 +16,8 @@ import { useOpenMod } from '../components/ModDrawer'
 import ProposalView from '../components/ProposalView'
 import Retarget from '../components/Retarget'
 import VersionPicker from '../components/VersionPicker'
-import { Badge, Button, Card, LoaderBadge, ModIcon, SideBadges, VerificationBadge, useToast } from '../ui'
+import { Badge, Button, Card, ClientBadge, LoaderBadge, ModIcon, SideBadges, VerificationBadge, useToast } from '../ui'
+import { ClientCheckPanel } from '../components/ClientCheckPanel'
 
 function VerificationPanel({ revision, onFix, fixing }: { revision: Revision; onFix: (fix: Fix) => void; fixing: Fix | null }) {
   const verification = revision.verification
@@ -56,6 +57,7 @@ function VerificationPanel({ revision, onFix, fixing }: { revision: Revision; on
           ))}
         </div>
       )}
+      {verified && <ClientCheckPanel client={verification.client} />}
       {verified && (
         <div className="mt-3 grid gap-3 md:grid-cols-2">
           <div>
@@ -210,6 +212,7 @@ export default function PackDetail() {
               {chosen.length} chosen · {dependencies.length} dependencies
             </span>
             <VerificationBadge verification={revision.data.verification} />
+            {revision.data.verification?.status !== 'running' && <ClientBadge client={revision.data.verification?.client} />}
           </div>
           {pack.data.pack.description && <p className="mt-2 max-w-2xl text-sm text-zinc-400">{pack.data.pack.description}</p>}
         </div>

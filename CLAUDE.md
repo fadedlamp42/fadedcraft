@@ -37,6 +37,8 @@ cd ~/code/fadedcraft
 
 # pre-pull the server images so the first verification is not a 600 MB download
 docker pull itzg/minecraft-server:java21 && docker pull itzg/minecraft-server:java17
+# the client half of verification (see "the client half of verification")
+docker build -t fadedcraft-client-test:latest deploy/client-test
 
 FADEDCRAFT_WEB=web/dist ./server/target/release/fadedcraft   # then open http://localhost:8425
 ```
@@ -73,6 +75,9 @@ The unit assumes the checkout lives at `~/code/fadedcraft`; edit its paths other
 | `FADEDCRAFT_AI_KEY` / `FADEDCRAFT_AI_KEY_FILE` | unset | DeepSeek key for Fade (or a file holding it, preferred: it never lands in a unit file); unset means no AI anywhere |
 | `FADEDCRAFT_AI_MODEL` | `deepseek-flash` | the model Fade talks through; the cheapest that calls tools, thinking off |
 | `FADEDCRAFT_AI_DAILY_CAP_USD` | `1.0` | dollars Fade may spend per UTC day; past it he says he is tired and sends nothing |
+| `FADEDCRAFT_CLIENT_TEST_IMAGE` | `fadedcraft-client-test:latest` | image for the client half of verification; `off` turns client checks off, a missing image skips them with that reason |
+| `FADEDCRAFT_CLIENT_TEST_MEMORY` | `12g` | the client container's hard memory cap (no swap) |
+| `FADEDCRAFT_CLIENT_TEST_CACHE` | `~/.fadedcraft/client-test` | headlessmc's state, the shared minecraft directory and the downloaded-file cache |
 | `RUST_LOG` | `fadedcraft=info` | log filter |
 
 ## players on the home network (Windows + WSL2)
@@ -115,9 +120,19 @@ The Playwright suite creates packs, boots them, hosts one, and proves a mismatch
 
 A server stays on the revision it was started from; editing the pack never touches it. The server page's "Pack version" panel moves it, in three steps (`upgrade.rs`): the plan (`GET /api/servers/{id}/upgrade?revision=N`: the diff, plus `world_scan.rs` reading every region and player file for the namespaces of mods that would leave, with mod ids read from the installed jars); the preview (`POST /api/servers/{id}/preview`: a second server, `preview_of` set, with a copy of the worlds, config and settings but not mods, on its own port, autofix on, left running so people can join and look around); and the move (`POST /api/servers/{id}/move`: refused until the preview reached Done and the real server is stopped; backs up, moves to whatever revision the preview ended on, carries over memory/java the preview needed, removes the preview, starts). Deleting a server ends its preview.
 
+## the client half of verification
+
+After a revision's server boots, `client_check.rs` has a real client with the same pack join it and stay in for 45 s; the result is `Verification::client` (joined, failed with a reason, the client's crash report or log and its diagnoses, or skipped with why), shown as a second badge. `client_stage.rs` lays out the client like a launcher: every index file a client installs, sha1-checked through a cache in `$FADEDCRAFT_CLIENT_TEST_CACHE/files`, then `overrides/` and `client-overrides/`; the loader is pinned to the pack's own version by writing its launcher profile and libraries from the loader's metadata service. The client runs in `deploy/client-test` (headlessmc, offline, xvfb, headless: every mod and patch loads, nothing is drawn, so shader and rendering crashes are out of scope until one bites), on the verification server's network (`container:fadedcraft-<id>`, joining 127.0.0.1), with a hard memory cap and no swap. Verification servers run `online-mode=false` for the offline client. One check at a time. Fabric and Quilt only so far; Forge and NeoForge are skipped with that reason. Build the image once per machine:
+
+```bash
+docker build -t fadedcraft-client-test:latest deploy/client-test
+```
+
+A big pack (Aged, 259 mods) needs about 8 GB for the client: keep `FADEDCRAFT_CLIENT_TEST_MEMORY` at 12g or above, or set `FADEDCRAFT_CLIENT_TEST_IMAGE=off` on a machine without the room.
+
 ## sleeping servers
 
-`sleep.rs` (the supervisor, putting a server to sleep, waking it) and `wake.rs` (the stand-in that answers on the port: handshake, status reply with the client's own protocol echoed, ping, login disconnect, and passing a held login through). A server empty for `sleep_after_minutes` (default 30, 0 never; previews always 0) is pinged to confirm nobody is on, backed up, stopped and its container removed; `asleep` is stored so a restart of fadedcraft brings the stand-in back (`resume_sleepers`). A join wakes it: when its last measured start (`wake_seconds`, launch to "Done") was under `wake::HOLD_LIMIT` (25 s) the player is held and relayed, otherwise disconnected with a "rejoin in about N seconds" message. `lifecycle::start` always releases the stand-in's port first. A real pause (Minecraft's own or the image's `ENABLE_AUTOPAUSE`) was rejected: both keep the server's memory, which is the scarce resource on the PC.
+`sleep.rs` (the supervisor, putting a server to sleep, waking it) and `wake.rs` (the stand-in that answers on the port: handshake, status reply with the client's own protocol echoed, ping, login disconnect, and passing a held login through). A server empty for `sleep_after_minutes` (default 30, 0 never; previews always 0) is pinged to confirm nobody is on, backed up, stopped and its container removed; `asleep` is stored so a restart of fadedcraft brings the stand-in back (`resume_sleepers`). A join wakes it: when its last measured start (`wake_seconds`, launch to "Done") was under `wake::hold_limit` the player is held and relayed, otherwise disconnected with a "rejoin in about N seconds" message. The limit is 75 s for 1.13+ clients, which the stand-in keeps listening by asking a login plugin request every 8 s (a channel nobody speaks, so the client answers "not understood"; each answer is read before the next is asked, so none reaches the real server), and 25 s for older clients, which drop a silent login at 30 s. `lifecycle::start` always releases the stand-in's port first. A real pause (Minecraft's own or the image's `ENABLE_AUTOPAUSE`) was rejected: both keep the server's memory, which is the scarce resource on the PC.
 
 ## Fade (the AI assistant)
 
