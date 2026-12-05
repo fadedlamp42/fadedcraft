@@ -8,6 +8,7 @@ import { api, SERVER_LOADERS, loaderLabel, type DescribedServer, type Loader } f
 import { presetSummary } from '../components/server/ServerPresets'
 import TargetPicker from '../components/TargetPicker'
 import { Badge, Button, Card, Empty, LoaderBadge, PhaseBadge, inputClass, selectClass, useToast } from '../ui'
+import { CopyButton } from '../components/CopyButton'
 
 function NewServer({ onDone }: { onDone: () => void }) {
   const navigate = useNavigate()
@@ -110,7 +111,6 @@ function NewServer({ onDone }: { onDone: () => void }) {
 }
 
 export function ServerCard({ entry }: { entry: DescribedServer }) {
-  const toast = useToast()
   const { server, status } = entry
   return (
     <Link to={`/servers/${server.id}`} data-testid={`server-${server.name}`}>
@@ -125,16 +125,9 @@ export function ServerCard({ entry }: { entry: DescribedServer }) {
           {server.preview_of && <Badge tone="violet">preview</Badge>}
           {server.ephemeral && <Badge tone="amber">verification</Badge>}
         </div>
-        <button
-          className="flex items-center justify-between rounded-lg bg-ink-950 px-3 py-2 font-mono text-sm text-zinc-300 hover:text-grass-300"
-          onClick={(event) => {
-            event.preventDefault()
-            navigator.clipboard?.writeText(entry.address)
-            toast('neutral', `Copied ${entry.address}`)
-          }}
-        >
+        <CopyButton text={entry.address} className="flex w-full items-center justify-between rounded-lg bg-ink-950 px-3 py-2 font-mono text-sm text-zinc-300 hover:text-grass-300">
           {entry.address} <Copy className="size-3.5" />
-        </button>
+        </CopyButton>
         <div className="flex items-center gap-4 text-xs text-zinc-400">
           <span className="flex items-center gap-1">
             <Users className="size-3.5" /> {status.ping ? `${status.ping.players_online}/${status.ping.players_max}` : '–'}

@@ -8,6 +8,7 @@ import { AlertTriangle, Eye, EyeOff, Sparkles, Wrench } from 'lucide-react'
 import { useState } from 'react'
 import { api, type Diagnosis, type Fix } from '../../api'
 import { Badge, Button, Card, useToast } from '../../ui'
+import { CopyButton } from '../CopyButton'
 
 export function DiagnosisCard({ diagnosis, onFix, busyFix, onSeen }: { diagnosis: Diagnosis; onFix?: (fix: Fix) => void; busyFix?: Fix | null; onSeen?: (seen: boolean) => void }) {
   const [showEvidence, setShowEvidence] = useState(false)
@@ -48,9 +49,12 @@ export function DiagnosisCard({ diagnosis, onFix, busyFix, onSeen }: { diagnosis
       )}
       {diagnosis.evidence.length > 0 && (
         <div className="pl-6">
-          <button className="text-xs text-zinc-500 hover:text-zinc-300" onClick={() => setShowEvidence(!showEvidence)}>
-            {showEvidence ? 'hide' : 'show'} the log lines that say so
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button className="text-xs text-zinc-500 hover:text-zinc-300" onClick={() => setShowEvidence(!showEvidence)}>
+              {showEvidence ? 'hide' : 'show'} the log lines that say so
+            </button>
+            <CopyButton text={diagnosis.evidence.join('\n')} label="the log lines" testId={`copy-evidence-${diagnosis.id}`} />
+          </div>
           {showEvidence && <pre className="console scrollbar-thin mt-1 max-h-40 overflow-auto rounded-lg bg-ink-950 p-2 text-red-200/80">{diagnosis.evidence.join('\n')}</pre>}
         </div>
       )}

@@ -19,6 +19,7 @@ import VersionPicker from '../components/VersionPicker'
 import { Badge, Button, Card, ClientBadge, LoaderBadge, ModIcon, SideBadges, VerificationBadge, useToast } from '../ui'
 import { ClientCheckPanel } from '../components/ClientCheckPanel'
 import PackDependencies from '../components/PackDependencies'
+import { CopyButton } from '../components/CopyButton'
 
 function VerificationPanel({ revision, onFix, fixing }: { revision: Revision; onFix: (fix: Fix) => void; fixing: Fix | null }) {
   const verification = revision.verification
@@ -83,7 +84,10 @@ function VerificationPanel({ revision, onFix, fixing }: { revision: Revision; on
         </div>
       )}
       {verification.log_excerpt.length > 0 && (
-        <div className="mt-3 text-xs font-semibold text-zinc-400">{verified ? 'Errors it logged anyway (the server still came up)' : 'What the server said'}</div>
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-semibold text-zinc-400">
+          <span className="flex-1">{verified ? 'Errors it logged anyway (the server still came up)' : 'What the server said'}</span>
+          <CopyButton text={verification.log_excerpt.join('\n')} label="the log" testId="copy-verification-log" />
+        </div>
       )}
       {verification.log_excerpt.length > 0 && (
         <pre className={clsx('console scrollbar-thin mt-1 max-h-56 overflow-auto rounded-lg bg-ink-950 p-3', verified ? 'text-zinc-400' : 'text-red-200/90')}>

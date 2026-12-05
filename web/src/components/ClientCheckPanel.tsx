@@ -4,6 +4,7 @@ import { Gamepad2 } from 'lucide-react'
 import type { ClientCheck } from '../api'
 import { Badge } from '../ui'
 import { DiagnosisCard } from './server/Diagnoses'
+import { CopyButton } from './CopyButton'
 
 const HEADLINE: Record<ClientCheck['status'], string> = {
   joined: 'A real client with this pack joined and stayed in',
@@ -77,7 +78,10 @@ export function ClientCheckPanel({ client }: { client: ClientCheck | null | unde
       />
       {client.log_excerpt.length > 0 && (
         <>
-          <div className="mt-3 text-xs font-semibold text-zinc-400">What the client said</div>
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-semibold text-zinc-400">
+            <span className="flex-1">What the client said</span>
+            <CopyButton text={client.log_excerpt.join('\n')} label="the client log" testId="copy-client-log" />
+          </div>
           <pre className="console scrollbar-thin mt-1 max-h-56 overflow-auto rounded-lg bg-ink-950 p-3 text-red-200/90">{client.log_excerpt.join('\n')}</pre>
         </>
       )}

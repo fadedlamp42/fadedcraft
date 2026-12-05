@@ -9,6 +9,7 @@ import { Link } from 'react-router-dom'
 import { api, isDown, type DescribedServer } from '../../api'
 import { Badge, Button, Card, PhaseBadge, selectClass, useToast } from '../../ui'
 import { upgradeApi, type Leaving, type UpgradePlan } from '../../upgradeApi'
+import { CopyButton } from '../CopyButton'
 
 /** ids the preview's world could not load ("Unknown registry key ... waystones:waystone"): what the move would really lose */
 export function lostOnLoad(errorLines: string[]): string[] {
@@ -112,17 +113,10 @@ function PreviewCard({ previewId, server, booted }: { previewId: string; server:
         A copy of this world and its settings. Join it, walk around, open your chests and see how it feels; nothing you do there touches the real world.
       </div>
       {described?.addresses.map((entry) => (
-        <button
-          key={entry.address}
-          className="flex items-center gap-2 text-left font-mono text-zinc-100 hover:text-violet-200"
-          onClick={() => {
-            navigator.clipboard?.writeText(entry.address)
-            toast('neutral', `Copied ${entry.address}`)
-          }}
-        >
+        <CopyButton key={entry.address} text={entry.address} className="flex w-full items-center gap-2 text-left font-mono text-zinc-100 hover:text-violet-200">
           {entry.address} <Copy className="size-3.5" />
           <span className="ml-auto font-sans text-xs text-zinc-500">{entry.label}</span>
-        </button>
+        </CopyButton>
       ))}
       {described && described.status.players.length > 0 && (
         <div className="flex items-center gap-1.5 text-xs text-zinc-300">

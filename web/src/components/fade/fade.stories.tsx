@@ -8,7 +8,7 @@ import { requests } from '../../storybook/mockApi'
 import { atPhoneSize, expectPhoneFriendly } from '../../storybook/phone'
 import type { FadeStatus, FadeTurn } from '../../fadeApi'
 import { isAllowedClick, isAllowedPath, screenSnapshot } from '../../fadeDrive'
-import FadeChat, { faceFor } from './FadeChat'
+import FadeChat, { enterSends, faceFor } from './FadeChat'
 import FadeCorner from './FadeCorner'
 import FadeGhost, { nextParticleKind } from './FadeGhost'
 import { poses, type Pose } from './sprite'
@@ -95,6 +95,30 @@ export const HeProposesYouApply = meta.story({
     await userEvent.click(within(card).getByTestId('fade-apply'))
     await waitFor(() => expect(requests.find((request) => request.path === '/api/packs/p2/revisions')?.body).toEqual({ add: ['alexs-mobs'], remove: [], message: 'Fade: more creatures' }))
     await expect(await within(card).findByText('Applied.')).toBeInTheDocument()
+  },
+})
+
+export const ShiftEnterStartsANewLine = meta.story({
+  parameters: { api: { 'POST /api/fade/chat': { ...proposing, cards: [], reply: 'Two questions, got it!' } } },
+  render: () => <FadeChat onClose={() => {}} />,
+  play: async ({ canvasElement }) => {
+    localStorage.removeItem('fade-conversation')
+    const canvas = within(canvasElement)
+    const input = canvas.getByTestId('fade-input') as HTMLTextAreaElement
+    await userEvent.type(input, 'first line{Shift>}{Enter}{/Shift}second line')
+    await expect(input.value).toBe('first line\nsecond line')
+    await expect(requests.some((request) => request.path === '/api/fade/chat')).toBe(false)
+    // plain Enter sends, newline and all
+    await userEvent.type(input, '{Enter}')
+    await waitFor(() => expect(requests.some((request) => request.path === '/api/fade/chat')).toBe(true))
+    const sent = requests.find((request) => request.path === '/api/fade/chat')?.body as { message: string }
+    await expect(sent.message).toBe('first line\nsecond line')
+    await expect(await canvas.findByText('Two questions, got it!')).toBeInTheDocument()
+    // his reply can be copied
+    await expect(canvas.getAllByTestId('fade-copy').length).toBeGreaterThan(0)
+    // on a phone the return key adds a line; the send button sends
+    await expect(enterSends({ key: 'Enter', shiftKey: false }, true)).toBe(false)
+    await expect(enterSends({ key: 'Enter', shiftKey: false, isComposing: true }, false)).toBe(false)
   },
 })
 

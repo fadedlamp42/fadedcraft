@@ -10,11 +10,25 @@ import { useLocation } from 'react-router-dom'
 import { screenSnapshot, type DriveStep } from '../../fadeDrive'
 import { fadeApi, type FadeMessage, type FadeTurn } from '../../fadeApi'
 import { CardView } from './FadeCard'
-import { Button, inputClass } from '../../ui'
+import { Button } from '../../ui'
+import { CopyButton } from '../CopyButton'
 import FadeGhost from './FadeGhost'
 import { EMOTICON_POSES, type Pose } from './sprite'
 
 const CONVERSATION_KEY = 'fade-conversation'
+/** the server keeps the first 2,000 characters of a message */
+export const MAX_MESSAGE_CHARACTERS = 2000
+/** the composer grows with its text up to about this many lines, then scrolls */
+const MAX_COMPOSER_LINES = 6
+
+/**
+ * what Enter does in the composer: send, or start a new line. Shift+Enter is
+ * always a new line; on a touch screen the keyboard's return key adds a line
+ * and the send button sends, since phones have no Shift.
+ */
+export function enterSends(key: { key: string; shiftKey: boolean; isComposing?: boolean }, touch: boolean): boolean {
+  return key.key === 'Enter' && !key.shiftKey && !key.isComposing && !touch
+}
 
 /** where the person is, in words Fade can use ("pack abc123" lets him call get_pack) */
 export function describePage(pathname: string): string {
@@ -44,6 +58,16 @@ export default function FadeChat({ onClose, onDrive, onFace }: {
   const [mood, setMood] = useState<FadeTurn['mood']>('ok')
   const [face, setFace] = useState<Pose | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
+  const composer = useRef<HTMLTextAreaElement>(null)
+  const touch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true
+  // grow with the text, up to MAX_COMPOSER_LINES
+  useEffect(() => {
+    const area = composer.current
+    if (!area) return
+    area.style.height = 'auto'
+    const line = parseFloat(getComputedStyle(area).lineHeight) || 20
+    area.style.height = `${Math.min(area.scrollHeight, line * MAX_COMPOSER_LINES + 16)}px`
+  }, [draft])
   // the conversation is read back from the log once, when the chat opens; after that the screen is the source
   const initialConversation = useRef(conversationId)
   useEffect(() => {
@@ -119,10 +143,15 @@ export default function FadeChat({ onClose, onDrive, onFace }: {
               )}
             >
               {message.role === 'assistant' ? (
-                // his replies use light markdown (bold mod names, short lists); raw html is never rendered
-                <Markdown components={{ p: ({ children }) => <p className="mb-1.5 last:mb-0">{children}</p>, ul: ({ children }) => <ul className="ml-4 list-disc">{children}</ul> }}>
-                  {message.content}
-                </Markdown>
+                <>
+                  {/* his replies use light markdown (bold mod names, short lists); raw html is never rendered */}
+                  <Markdown components={{ p: ({ children }) => <p className="mb-1.5 last:mb-0">{children}</p>, ul: ({ children }) => <ul className="ml-4 list-disc">{children}</ul> }}>
+                    {message.content}
+                  </Markdown>
+                  <div className="mt-1 flex justify-end">
+                    <CopyButton text={message.content} label="Fade's reply" testId="fade-copy" />
+                  </div>
+                </>
               ) : (
                 message.content
               )}
@@ -132,16 +161,39 @@ export default function FadeChat({ onClose, onDrive, onFace }: {
         <div ref={bottom} />
       </div>
       <form
-        className="flex gap-2 border-t border-ink-700 p-3"
+        className="flex flex-col gap-1 border-t border-ink-700 p-3"
         onSubmit={(event) => {
           event.preventDefault()
           submit()
         }}
       >
-        <input data-testid="fade-input" className={inputClass + ' flex-1'} placeholder="Ask Fade…" value={draft} maxLength={2000} onChange={(event) => setDraft(event.target.value)} />
-        <Button variant="primary" type="submit" disabled={!draft.trim()} busy={send.isPending} aria-label="Send" data-testid="fade-send">
-          <Send className="size-4" />
-        </Button>
+        <div className="flex items-end gap-2">
+          <textarea
+            ref={composer}
+            data-testid="fade-input"
+            rows={1}
+            enterKeyHint={touch ? 'enter' : 'send'}
+            className="scrollbar-thin min-h-10 flex-1 resize-none rounded-lg border border-ink-600 bg-ink-800 px-3 py-2 text-sm leading-5 text-zinc-100 outline-none placeholder:text-zinc-500 focus:border-grass-500 focus:ring-2 focus:ring-grass-500/20"
+            placeholder={touch ? 'Ask Fade…' : 'Ask Fade… (Shift+Enter for a new line)'}
+            value={draft}
+            maxLength={MAX_MESSAGE_CHARACTERS}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (enterSends(event, touch)) {
+                event.preventDefault()
+                submit()
+              }
+            }}
+          />
+          <Button variant="primary" type="submit" disabled={!draft.trim()} busy={send.isPending} aria-label="Send" data-testid="fade-send">
+            <Send className="size-4" />
+          </Button>
+        </div>
+        {draft.length > MAX_MESSAGE_CHARACTERS - 200 && (
+          <div className="text-right text-[11px] text-zinc-500" data-testid="fade-counter">
+            {draft.length}/{MAX_MESSAGE_CHARACTERS}
+          </div>
+        )}
       </form>
     </div>
   )

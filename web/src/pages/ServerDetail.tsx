@@ -18,7 +18,8 @@ import ServerSettings from '../components/server/ServerSettings'
 import SpawnControl from '../components/server/Spawn'
 import UpgradePanel from '../components/server/Upgrade'
 import Term from '../components/Term'
-import { Badge, Button, Card, LoaderBadge, PhaseBadge, useToast } from '../ui'
+import { Badge, Button, Card, LoaderBadge, PhaseBadge } from '../ui'
+import { CopyButton } from '../components/CopyButton'
 
 const STEPS: { phase: Phase; label: string }[] = [
   { phase: 'preparing', label: 'Container' },
@@ -32,7 +33,6 @@ const TABS = ['overview', 'console', 'settings', 'files', 'backups'] as const
 export default function ServerDetail() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
-  const toast = useToast()
   const queryClient = useQueryClient()
   const [tab, setTab] = useState<(typeof TABS)[number]>('overview')
   const described = useQuery({ queryKey: ['server', id], queryFn: () => api.server(id), refetchInterval: 2000 })
@@ -115,18 +115,15 @@ export default function ServerDetail() {
                 <Term id="join_address">Join addresses</Term>
               </div>
               {addresses.map((entry) => (
-                <button
+                <CopyButton
                   key={entry.address}
-                  data-testid="join-address"
+                  testId="join-address"
+                  text={entry.address}
                   className="mt-1 flex w-full items-center gap-2 text-left font-mono text-lg text-zinc-100 hover:text-grass-300"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(entry.address)
-                    toast('neutral', `Copied ${entry.address}`)
-                  }}
                 >
                   {entry.address} <Copy className="size-4" />
                   <span className="ml-auto font-sans text-xs text-zinc-500">{entry.label}</span>
-                </button>
+                </CopyButton>
               ))}
             </Card>
             <Card className="p-4">
