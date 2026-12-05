@@ -313,8 +313,17 @@ pub async fn chat(state: &AppState, conversation_id: &str, text: &str, page: Opt
             }
         };
         let (cache_hit, cache_miss, output) = reply.usage;
-        let content = reply.message["content"].as_str().unwrap_or("").to_string();
-        let tool_calls = reply.message["tool_calls"].as_array().filter(|calls| !calls.is_empty()).cloned();
+        let mut content = reply.message["content"].as_str().unwrap_or("").to_string();
+        let mut tool_calls = reply.message["tool_calls"].as_array().filter(|calls| !calls.is_empty()).cloned();
+        // calls written as DSML text instead of tool_calls: run them anyway, show only the words before them
+        if tool_calls.is_none() && round + 1 < MAX_TOOL_ROUNDS {
+            if let Some((words, calls)) = crate::fade_dsml::calls_written_as_text(&content) {
+                tracing::warn!(conversation_id, calls = calls.len(), "fade wrote tool calls as text; running them");
+                let stamp = Utc::now().timestamp_millis();
+                content = words;
+                tool_calls = Some(calls.into_iter().map(|mut call| { call["id"] = json!(format!("{}-{stamp}", call["id"].as_str().unwrap_or("dsml"))); call }).collect());
+            }
+        }
         log(
             state,
             conversation_id,
