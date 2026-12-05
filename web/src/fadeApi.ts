@@ -46,7 +46,10 @@ export interface FadeTurn {
   spent_today_usd: number
 }
 
-export type FadeMessage = { role: 'user' | 'assistant'; content: string } | { role: 'card'; card: FadeCard }
+/** `fresh`: arrived in this sitting, so it animates in (never set on messages read back from the log) */
+export type FadeMessage =
+  | { role: 'user' | 'assistant'; content: string; fresh?: boolean }
+  | { role: 'card'; card: FadeCard; fresh?: boolean; delayMs?: number }
 
 export const fadeApi = {
   status: () => request<FadeStatus>('/api/fade'),

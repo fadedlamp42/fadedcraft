@@ -9,11 +9,17 @@ import { atPhoneSize, expectPhoneFriendly } from '../../storybook/phone'
 import type { FadeStatus, FadeTurn } from '../../fadeApi'
 import { isAllowedClick, isAllowedPath, screenSnapshot } from '../../fadeDrive'
 import FadeChat, { enterSends, faceFor } from './FadeChat'
+import { revealTiming } from './SpookyReply'
 import FadeCorner from './FadeCorner'
 import FadeGhost, { nextParticleKind } from './FadeGhost'
 import { poses, type Pose } from './sprite'
 
 const meta = preview.meta({ title: 'Fade' })
+
+/** a new reply appears word by word; a tap shows it whole, so its text can be read as one string */
+async function finishReveal(canvas: ReturnType<typeof within>) {
+  await userEvent.click(await canvas.findByTestId('spooky-reply'))
+}
 
 const awake: FadeStatus = { enabled: true, switch: true, has_key: true, model: 'deepseek-flash', spent_today_usd: 0.0123, daily_cap_usd: 1 }
 const switchedOff: FadeStatus = { ...awake, enabled: false, switch: false }
@@ -85,6 +91,7 @@ export const HeProposesYouApply = meta.story({
     const canvas = within(canvasElement)
     await userEvent.type(canvas.getByTestId('fade-input'), 'more creatures please')
     await userEvent.click(canvas.getByTestId('fade-send'))
+    await finishReveal(canvas)
     await expect(await canvas.findByText(/fits your pack/)).toBeInTheDocument()
     // markdown renders: the bold is a <strong>, never literal asterisks
     await expect(canvas.getByText("Alex's Mobs", { selector: 'strong' })).toBeInTheDocument()
@@ -113,12 +120,67 @@ export const ShiftEnterStartsANewLine = meta.story({
     await waitFor(() => expect(requests.some((request) => request.path === '/api/fade/chat')).toBe(true))
     const sent = requests.find((request) => request.path === '/api/fade/chat')?.body as { message: string }
     await expect(sent.message).toBe('first line\nsecond line')
+    await finishReveal(canvas)
     await expect(await canvas.findByText('Two questions, got it!')).toBeInTheDocument()
     // his reply can be copied
     await expect(canvas.getAllByTestId('fade-copy').length).toBeGreaterThan(0)
     // on a phone the return key adds a line; the send button sends
     await expect(enterSends({ key: 'Enter', shiftKey: false }, true)).toBe(false)
     await expect(enterSends({ key: 'Enter', shiftKey: false, isComposing: true }, false)).toBe(false)
+  },
+})
+
+export const ANewReplyAppearsWordByWord = meta.story({
+  parameters: { api: { 'POST /api/fade/chat': proposing } },
+  render: () => <FadeChat onClose={() => {}} />,
+  play: async ({ canvasElement }) => {
+    localStorage.removeItem('fade-conversation')
+    const canvas = within(canvasElement)
+    await userEvent.type(canvas.getByTestId('fade-input'), 'more creatures please')
+    await userEvent.click(canvas.getByTestId('fade-send'))
+    const reply = await canvas.findByTestId('spooky-reply')
+    const words = Array.from(reply.querySelectorAll<HTMLElement>('.spooky-word'))
+    await expect(words.map((word) => word.textContent).join(' ')).toBe("Ooh, more creatures! Alex's Mobs fits your pack. Tap Apply if you like it.")
+    // each word starts a little after the one before, with the keyframe that blurs and wobbles it in
+    const delays = words.map((word) => parseInt(word.style.getPropertyValue('--spooky-delay')))
+    await expect(delays[0]).toBe(0)
+    await expect(delays.every((delay, index) => index === 0 || delay > delays[index - 1])).toBe(true)
+    await expect(getComputedStyle(words[3]).animationName).toBe('spooky-in')
+    // bold stays bold, its words animating inside it
+    await expect(reply.querySelector('strong .spooky-word')).not.toBeNull()
+    // the proposal card waits until the words have appeared
+    const card = canvas.getByTestId('fade-card-pack_change').closest('.spooky-card') as HTMLElement
+    await expect(parseInt(card.style.animationDelay)).toBeGreaterThan(delays[delays.length - 1])
+    // a tap shows it all at once
+    await userEvent.click(reply)
+    await expect(canvas.queryByTestId('spooky-reply')).toBeNull()
+    await expect(canvasElement.querySelectorAll('.spooky-word')).toHaveLength(0)
+  },
+})
+
+export const AReopenedChatDoesNotReplay = meta.story({
+  parameters: { api: { '/api/fade/conversations/c1': { messages: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Boo! Hello again.' }] } } },
+  render: () => <FadeChat onClose={() => {}} />,
+  play: async ({ canvasElement }) => {
+    localStorage.setItem('fade-conversation', 'c1')
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Boo! Hello again.')).toBeInTheDocument()
+    await expect(canvas.queryByTestId('spooky-reply')).toBeNull()
+    localStorage.removeItem('fade-conversation')
+  },
+})
+
+export const TheRevealHasLimits = meta.story({
+  render: () => <div />,
+  play: async () => {
+    // a long reply still finishes appearing within about three seconds
+    await expect(revealTiming(400).totalMs).toBeLessThanOrEqual(3200)
+    await expect(revealTiming(10)).toEqual({ stepMs: 35, totalMs: 1015 })
+    await expect(revealTiming(1).totalMs).toBe(700)
+    // "reduce motion" turns every part of it off
+    const rules = Array.from(document.styleSheets).flatMap((sheet) => Array.from(sheet.cssRules))
+    const reduced = rules.filter((rule) => rule instanceof CSSMediaRule && rule.conditionText.includes('prefers-reduced-motion')).map((rule) => rule.cssText).join(' ')
+    for (const name of ['.spooky-word', '.spooky-glow', '.spooky-card']) await expect(reduced).toContain(name)
   },
 })
 
@@ -130,6 +192,7 @@ export const TiredAfterTheDailyCap = meta.story({
     const canvas = within(canvasElement)
     await userEvent.type(canvas.getByTestId('fade-input'), 'hi')
     await userEvent.click(canvas.getByTestId('fade-send'))
+    await finishReveal(canvas)
     await expect(await canvas.findByText(/out of energy/)).toBeInTheDocument()
     await waitFor(() => expect(canvas.getAllByTestId('fade-ghost')[0].dataset.pose).toBe('sad'))
   },

@@ -168,3 +168,26 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .fade-spin, .fade-twist, .fade-jiggle { animation: none; }
 }
+
+/* Fade's replies: each word fades in from a blur, drifts up past its spot with a wobble and settles
+   (components/fade/SpookyReply.tsx sets each word's --spooky-delay), then the reply glows once */
+@keyframes spooky-in {
+  0% { opacity: 0; filter: blur(6px); transform: translateY(6px) rotate(-3deg); }
+  60% { opacity: 1; filter: blur(0.5px); transform: translateY(-2px) rotate(1.5deg); }
+  80% { transform: translateY(1px) rotate(-0.6deg); }
+  100% { opacity: 1; filter: none; transform: none; }
+}
+@keyframes spooky-glow {
+  0%, 100% { text-shadow: none; }
+  40% { text-shadow: 0 0 8px rgb(167 139 250 / 0.55), 0 0 2px rgb(196 181 253 / 0.4); }
+}
+@keyframes spooky-card-in {
+  0% { opacity: 0; filter: blur(4px); transform: translateY(6px); }
+  100% { opacity: 1; filter: none; transform: none; }
+}
+.spooky-word { display: inline-block; animation: spooky-in 0.7s ease-out both; animation-delay: var(--spooky-delay, 0ms); }
+.spooky-glow { animation: spooky-glow 3s ease-in-out both; animation-delay: var(--glow-delay, 0ms); }
+.spooky-card { animation: spooky-card-in 0.5s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .spooky-word, .spooky-glow, .spooky-card { animation: none; }
+}

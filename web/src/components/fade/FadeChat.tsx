@@ -5,7 +5,7 @@ import { useMutation } from '@tanstack/react-query'
 import { clsx } from 'clsx'
 import { Send, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import Markdown from 'react-markdown'
+import type { Components } from 'react-markdown'
 import { useLocation } from 'react-router-dom'
 import { screenSnapshot, type DriveStep } from '../../fadeDrive'
 import { fadeApi, type FadeMessage, type FadeTurn } from '../../fadeApi'
@@ -13,6 +13,7 @@ import { CardView } from './FadeCard'
 import { Button } from '../../ui'
 import { CopyButton } from '../CopyButton'
 import FadeGhost from './FadeGhost'
+import SpookyReply, { AfterReply, countWords, revealTiming } from './SpookyReply'
 import { EMOTICON_POSES, type Pose } from './sprite'
 
 const CONVERSATION_KEY = 'fade-conversation'
@@ -37,6 +38,12 @@ export function describePage(pathname: string): string {
   if (section === 'servers' && id) return `the page for server ${id}`
   if (section) return `the ${section} page`
   return 'the home page'
+}
+
+/** his replies use light markdown (bold mod names, short lists); raw html is never rendered */
+const replyComponents: Components = {
+  p: ({ children }) => <p className="mb-1.5 last:mb-0">{children}</p>,
+  ul: ({ children }) => <ul className="ml-4 list-disc">{children}</ul>,
 }
 
 /** the face an emoticon in his reply asks for (:D, ;), :3 ...), if any */
@@ -87,7 +94,9 @@ export default function FadeChat({ onClose, onDrive, onFace }: {
         localStorage.setItem(CONVERSATION_KEY, turn.conversation_id)
         setConversationId(turn.conversation_id)
       }
-      setMessages((all) => [...all, { role: 'assistant', content: turn.reply }, ...turn.cards.map((card) => ({ role: 'card' as const, card }))])
+      // cards appear once his words have
+      const delayMs = revealTiming(countWords(turn.reply)).totalMs
+      setMessages((all) => [...all, { role: 'assistant', content: turn.reply, fresh: true }, ...turn.cards.map((card) => ({ role: 'card' as const, card, fresh: true, delayMs }))])
       const madeFace = faceFor(turn.reply)
       if (madeFace) {
         setFace(madeFace)
@@ -133,7 +142,13 @@ export default function FadeChat({ onClose, onDrive, onFace }: {
         )}
         {messages.map((message, index) =>
           message.role === 'card' ? (
-            <CardView key={index} card={message.card} onDone={(outcome) => send.mutate(`Applied: ${outcome}`)} />
+            message.fresh ? (
+              <AfterReply key={index} delayMs={message.delayMs ?? 0}>
+                <CardView card={message.card} onDone={(outcome) => send.mutate(`Applied: ${outcome}`)} />
+              </AfterReply>
+            ) : (
+              <CardView key={index} card={message.card} onDone={(outcome) => send.mutate(`Applied: ${outcome}`)} />
+            )
           ) : (
             <div
               key={index}
@@ -144,10 +159,7 @@ export default function FadeChat({ onClose, onDrive, onFace }: {
             >
               {message.role === 'assistant' ? (
                 <>
-                  {/* his replies use light markdown (bold mod names, short lists); raw html is never rendered */}
-                  <Markdown components={{ p: ({ children }) => <p className="mb-1.5 last:mb-0">{children}</p>, ul: ({ children }) => <ul className="ml-4 list-disc">{children}</ul> }}>
-                    {message.content}
-                  </Markdown>
+                  <SpookyReply content={message.content} fresh={message.fresh === true} components={replyComponents} />
                   <div className="mt-1 flex justify-end">
                     <CopyButton text={message.content} label="Fade's reply" testId="fade-copy" />
                   </div>
