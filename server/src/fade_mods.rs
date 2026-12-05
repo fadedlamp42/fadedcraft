@@ -7,6 +7,10 @@
 //! - `search_pack_mods`: a word or phrase through every mod in a pack: title,
 //!   summary, categories and full page text, with the passage that matched.
 //!   "which mod adds thirst / changes health / chops trees" in one call
+//! - `pack_history`: every revision with when, why, and which mods it added
+//!   and removed. "this started recently" points at what was added recently:
+//!   Aged's treasure barrels while mining came from Mine Treasure, added in r11,
+//!   while a search for "chest" pointed at Lootr instead
 //!
 //! pages come through the same cached Modrinth client as the rest of the app.
 
@@ -38,11 +42,13 @@ pub fn definitions() -> Vec<Value> {
             json!({ "project": text("modrinth project id or slug"), "pack_id": text("optional pack id, for the builds and changelog that matter to it"), "page": { "type": "integer", "description": "which 8,000-character page of the description, 1 when left out" } }), &["project"]),
         tool("search_pack_mods", "Search every mod in a pack for a word or phrase (case-insensitive) through their titles, summaries, categories and full Modrinth pages, with the passage that matched. Use it to find which mod does something: thirst, health, tree chopping, item magnets, a block or item name.",
             json!({ "pack_id": text("pack id"), "phrase": text("what to look for"), "revision": { "type": "integer", "description": "optional revision; the newest when left out" } }), &["pack_id", "phrase"]),
+        tool("pack_history", "A pack's revisions, newest first: number, date, message, and the mods each one added and removed. When something started happening recently, the mods added around then are the first suspects.",
+            json!({ "pack_id": text("pack id"), "limit": { "type": "integer", "description": "how many revisions, newest first (default 20)" } }), &["pack_id"]),
     ]
 }
 
 pub fn handles(name: &str) -> bool {
-    matches!(name, "get_mod_page" | "search_pack_mods")
+    matches!(name, "get_mod_page" | "search_pack_mods" | "pack_history")
 }
 
 #[derive(Deserialize)]
@@ -50,6 +56,23 @@ struct PageArgs {
     project: String,
     pack_id: Option<String>,
     page: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct HistoryArgs {
+    pack_id: String,
+    limit: Option<usize>,
+}
+
+/// titles a later lockfile added and removed compared with an earlier one
+pub fn added_and_removed(earlier: &crate::model::Lockfile, later: &crate::model::Lockfile) -> (Vec<String>, Vec<String>) {
+    let ids = |lockfile: &crate::model::Lockfile| lockfile.mods.iter().map(|entry| entry.project_id.clone()).collect::<std::collections::HashSet<_>>();
+    let (before, after) = (ids(earlier), ids(later));
+    let mut added: Vec<String> = later.mods.iter().filter(|entry| !before.contains(&entry.project_id)).map(|entry| entry.title.clone()).collect();
+    let mut removed: Vec<String> = earlier.mods.iter().filter(|entry| !after.contains(&entry.project_id)).map(|entry| entry.title.clone()).collect();
+    added.sort();
+    removed.sort();
+    (added, removed)
 }
 
 #[derive(Deserialize)]
@@ -151,6 +174,29 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
                 let total = matches.len();
                 Ok(said(json!({ "pack_revision": revision.number, "mods_searched": projects.len(), "matches": total, "mods": matches.into_iter().take(MAX_MATCHES).collect::<Vec<_>>() })))
             }
+            "pack_history" => {
+                let args: HistoryArgs = serde_json::from_str(arguments).map_err(|error| refused(format!("bad arguments: {error}")))?;
+                let mut revisions = state.database.revisions(&args.pack_id).map_err(|error| refused(error.to_string()))?;
+                if revisions.is_empty() {
+                    return Err(refused(format!("no pack {}", args.pack_id)));
+                }
+                revisions.sort_by_key(|revision| revision.number);
+                let rows: Vec<Value> = revisions
+                    .iter()
+                    .enumerate()
+                    .map(|(index, revision)| {
+                        let (added, removed) = match index {
+                            0 => (vec![], vec![]),
+                            _ => added_and_removed(&revisions[index - 1].lockfile, &revision.lockfile),
+                        };
+                        json!({ "revision": revision.number, "date": revision.created_at.get(..16), "message": revision.message, "added": added, "removed": removed })
+                    })
+                    .rev()
+                    .take(args.limit.unwrap_or(20).clamp(1, 60))
+                    .collect();
+                let servers: Vec<Value> = state.database.list_servers().unwrap_or_default().into_iter().filter(|server| server.pack_id.as_deref() == Some(args.pack_id.as_str()) && !server.ephemeral).map(|server| json!({ "server": server.name, "on_revision": server.revision })).collect();
+                Ok(said(json!({ "revisions": rows, "servers_on_this_pack": servers })))
+            }
             other => Err(refused(format!("{other} is not a mod tool"))),
         }
     }
@@ -173,6 +219,20 @@ mod tests {
         assert_eq!(match_in(&treechop, "bit by bit").unwrap().0, "summary");
         assert_eq!(match_in(&treechop, "UTILITY").unwrap().0, "category");
         assert!(match_in(&treechop, "thirst").is_none());
+    }
+
+    #[test]
+    fn history_says_what_each_revision_added_and_removed() {
+        let mod_entry = |id: &str, title: &str| crate::model::PackMod {
+            project_id: id.into(), slug: id.into(), title: title.into(), icon_url: None, version_id: format!("v-{id}"), version_number: "1".into(),
+            file_name: format!("{id}.jar"), url: String::new(), sha1: String::new(), sha512: String::new(), size: 0,
+            client_side: crate::model::SideSupport::Required, server_side: crate::model::SideSupport::Required, required_by: None,
+        };
+        let lockfile = |mods: Vec<crate::model::PackMod>| crate::model::Lockfile { game_version: "1.20.1".into(), loader: crate::model::Loader::Fabric, loader_version: None, mods, extra_files: vec![] };
+        let r10 = lockfile(vec![mod_entry("lootr", "Lootr"), mod_entry("levelz", "LevelZ")]);
+        let r11 = lockfile(vec![mod_entry("lootr", "Lootr"), mod_entry("levelz", "LevelZ"), mod_entry("mt", "Mine Treasure")]);
+        assert_eq!(added_and_removed(&r10, &r11), (vec!["Mine Treasure".to_string()], vec![]));
+        assert_eq!(added_and_removed(&r11, &lockfile(vec![mod_entry("lootr", "Lootr")])), (vec![], vec!["LevelZ".to_string(), "Mine Treasure".to_string()]));
     }
 
     #[test]

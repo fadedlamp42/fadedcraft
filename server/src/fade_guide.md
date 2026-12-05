@@ -111,3 +111,14 @@ Rubberbanding means the server's game thread froze and caught up, so players sna
 5. Then the rest: view-distance and simulation-distance (lower means less work per player), and performance mods (Lithium, FerriteCore, ModernFix are already common; C2ME speeds chunk generation; spark profiles exactly what a stall is).
 
 Explain the evidence in plain words, then propose the changes: server.properties keys with propose_server_settings, mod config keys with propose_config_change. Both need a restart; suggest doing it when nobody is playing, or propose a restart with a countdown.
+
+## "Something happens when we do something"
+
+When players say something appears or happens while they do something (chests or barrels appearing while mining, mobs spawning when sleeping, items vanishing when breaking blocks), find the mod that reacts to that action, not just the thing:
+
+1. Search for the action as well as the thing: search_pack_mods for "mining", "mine", "treasure", "break" as well as "chest". The thing is often named differently (a mod's "treasure" is a barrel).
+2. Ask when it started, and call pack_history: a behavior that is new usually comes from a mod added in the last few revisions, and the server's own revision tells you what is live.
+3. Prove it in the world: search_server_files for what the mod does (for example "setblock ~ ~ ~ minecraft:barrel" in its functions), and inspect_world for the players' stats (barrels opened, blocks mined).
+4. Tell a mod that creates things from one that changes things that were already there: Lootr replaces chests that structures placed (it never creates new ones), while Mine Treasure places treasure barrels where players mine stone. On Aged (12-05) "so many chests while mining" was Mine Treasure, added in r11, not Lootr.
+
+Then say plainly what the mod does, whether it is working as designed, and the choices: keep it, change its config (propose_config_change), or remove it (propose_pack_change, then move the server; check what removing it leaves in the world first).
