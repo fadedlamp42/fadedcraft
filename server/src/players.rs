@@ -115,12 +115,17 @@ pub fn changed_attributes(root: &Value) -> Vec<Changed> {
 
 /// a config line naming the attribute's word ("health") with the same number: the likely culprit
 pub fn likely_source(config_files: &[(String, String)], changed: &Changed) -> Option<String> {
-    let word = changed.label.rsplit(' ').next().unwrap_or("");
-    let value_forms = [format!("{}", changed.base), format!("{:.1}", changed.base)];
+    // the words of the attribute's own name: "movement" and "speed" for generic.movement_speed
+    let words: Vec<&str> = changed.attribute.rsplit('.').next().unwrap_or("").split('_').filter(|word| word.len() > 2).collect();
+    // the number exactly as configs write it: 0.09 never matches 0.1, and 6 also matches 6.0
+    let mut value_forms = vec![format!("{}", changed.base)];
+    if changed.base.fract() == 0.0 {
+        value_forms.push(format!("{:.1}", changed.base));
+    }
     config_files.iter().find_map(|(name, text)| {
         text.lines().find_map(|line| {
             let lower = line.to_lowercase();
-            let mentions = lower.contains(word) && value_forms.iter().any(|form| lower.split(|c: char| !(c.is_ascii_digit() || c == '.')).any(|token| token == form));
+            let mentions = words.iter().any(|word| lower.contains(word)) && value_forms.iter().any(|form| lower.split(|c: char| !(c.is_ascii_digit() || c == '.')).any(|token| token == form));
             mentions.then(|| format!("{name}: {}", line.trim()))
         })
     })
@@ -218,13 +223,17 @@ mod tests {
 
     /// a player file shaped like aged's: max health base 6 after LevelZ, plus an unrelated modded attribute
     fn player(max_health: f64) -> Value {
+        player_with(max_health, 0.1)
+    }
+
+    fn player_with(max_health: f64, speed: f64) -> Value {
         let attribute = |name: &str, base: f64| Value::Compound(HashMap::from([("Name".to_string(), Value::String(name.into())), ("Base".to_string(), Value::Double(base))])) ;
         Value::Compound(HashMap::from([
             ("Health".to_string(), Value::Float(6.0)),
             ("XpLevel".to_string(), Value::Int(30)),
             ("Attributes".to_string(), Value::List(vec![
                 attribute("minecraft:generic.max_health", max_health),
-                attribute("minecraft:generic.movement_speed", 0.1),
+                attribute("minecraft:generic.movement_speed", speed),
                 attribute("combatroll:generic.rolls", 1.0),
             ])),
         ]))
@@ -236,8 +245,9 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("config")).unwrap();
         write_nbt(&dir.path().join(format!("world/playerdata/{uuid}.dat")), root).unwrap();
         std::fs::write(dir.path().join("usercache.json"), format!(r#"[{{"name":"fadedlamp42","uuid":"{uuid}","expiresOn":"x"}}]"#)).unwrap();
-        // what aged's leftover levelz config says
-        std::fs::write(dir.path().join("config/levelz.json5"), "{\n\t\"healthBase\": 6.0,\n\t\"healthBonus\": 1.0,\n}\n").unwrap();
+        // what aged's leftover levelz config says, and a cart mod whose -0.1 must not be blamed for 0.09
+        std::fs::write(dir.path().join("config/levelz.json5"), "{\n\t\"healthBase\": 6.0,\n\t\"healthBonus\": 1.0,\n\t\"movementBase\": 0.09,\n}\n").unwrap();
+        std::fs::write(dir.path().join("config/aaa-niftycarts-common.toml"), "pull_speed = -0.1\n").unwrap();
         dir
     }
 
@@ -270,6 +280,14 @@ mod tests {
         assert!(path.with_extension("dat.before-fadedcraft-reset").exists());
         // a second reset finds nothing to do
         assert!(reset_offline(dir.path(), "world", None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_number_is_matched_exactly_so_the_right_config_is_blamed() {
+        let dir = world_with(UUID, &player_with(6.0, 0.09));
+        let changed = &inspect(dir.path(), "world")[0].changed;
+        let speed = changed.iter().find(|changed| changed.label == "walking speed").unwrap();
+        assert_eq!(speed.likely_source.as_deref(), Some("config/levelz.json5: \"movementBase\": 0.09,"));
     }
 
     #[test]
