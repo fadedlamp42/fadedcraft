@@ -116,7 +116,8 @@ pub fn changed_attributes(root: &Value) -> Vec<Changed> {
 /// a config line naming the attribute's word ("health") with the same number: the likely culprit
 pub fn likely_source(config_files: &[(String, String)], changed: &Changed) -> Option<String> {
     // the words of the attribute's own name: "movement" and "speed" for generic.movement_speed
-    let words: Vec<&str> = changed.attribute.rsplit('.').next().unwrap_or("").split('_').filter(|word| word.len() > 2).collect();
+    // ("max" says nothing: "max throughput ~6%" in a comment once matched three hearts)
+    let words: Vec<&str> = changed.attribute.rsplit('.').next().unwrap_or("").split('_').filter(|word| word.len() > 2 && *word != "max").collect();
     // the number exactly as configs write it: 0.09 never matches 0.1, and 6 also matches 6.0
     let mut value_forms = vec![format!("{}", changed.base)];
     if changed.base.fract() == 0.0 {
@@ -125,6 +126,10 @@ pub fn likely_source(config_files: &[(String, String)], changed: &Changed) -> Op
     config_files.iter().find_map(|(name, text)| {
         text.lines().find_map(|line| {
             let lower = line.to_lowercase();
+            // comments explain settings; they never set one
+            if ["#", "//", ";"].iter().any(|mark| lower.trim_start().starts_with(mark)) {
+                return None;
+            }
             let mentions = words.iter().any(|word| lower.contains(word)) && value_forms.iter().any(|form| lower.split(|c: char| !(c.is_ascii_digit() || c == '.')).any(|token| token == form));
             mentions.then(|| format!("{name}: {}", line.trim()))
         })
@@ -248,6 +253,8 @@ mod tests {
         // what aged's leftover levelz config says, and a cart mod whose -0.1 must not be blamed for 0.09
         std::fs::write(dir.path().join("config/levelz.json5"), "{\n\t\"healthBase\": 6.0,\n\t\"healthBonus\": 1.0,\n\t\"movementBase\": 0.09,\n}\n").unwrap();
         std::fs::write(dir.path().join("config/aaa-niftycarts-common.toml"), "pull_speed = -0.1\n").unwrap();
+        // and a comment that once matched "max" and "6"
+        std::fs::write(dir.path().join("config/aaa-DistantHorizons.toml"), "# At max throughput: ~16k saves per sec, ~6% disk usage\n").unwrap();
         dir
     }
 
