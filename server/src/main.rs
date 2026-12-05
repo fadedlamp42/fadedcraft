@@ -24,6 +24,7 @@ mod docker;
 mod error;
 mod fade;
 mod fade_flow;
+mod fade_history;
 mod fade_servers;
 mod fade_tools;
 mod files;

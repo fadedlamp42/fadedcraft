@@ -87,7 +87,8 @@ fn migrate(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(crate::bundles::TABLES)?;
     connection.execute_batch(crate::db_presets::TABLES)?;
     connection.execute_batch(crate::db_overrides::TABLES)?;
-    connection.execute_batch(crate::fade::TABLES)
+    connection.execute_batch(crate::fade::TABLES)?;
+    connection.execute_batch(crate::fade_history::TABLES)
 }
 
 #[derive(Clone)]

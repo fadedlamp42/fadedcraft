@@ -13,7 +13,8 @@
 //!   decide whether he needs a bigger model.
 //! - tools only read, or return a proposal the person applies with a button
 //!   through the same validated routes the ui uses (`fade_tools`).
-//! - bounded: a short reply, a few tool rounds per message, a short history,
+//! - bounded: a short reply, a few tool rounds per message, history within a
+//!   token budget with a running summary of the rest (`fade_history`),
 //!   and a cute apology instead of a stack trace when anything goes wrong.
 
 use axum::extract::{Path, State};
@@ -53,7 +54,6 @@ CREATE TABLE IF NOT EXISTS app_settings (
 const ENDPOINT: &str = "https://api.deepseek.com/chat/completions";
 const MAX_REPLY_TOKENS: u32 = 700;
 const MAX_TOOL_ROUNDS: usize = 8;
-const HISTORY_MESSAGES: usize = 24;
 const MAX_MESSAGE_CHARACTERS: usize = 2000;
 
 /// deepseek-flash list prices in dollars per million tokens (peak; off-peak is half)
@@ -188,40 +188,6 @@ fn log(state: &AppState, conversation_id: &str, entry: &Logged) {
     });
 }
 
-/// the conversation as the model saw it, oldest first, newest `limit` messages
-fn history(state: &AppState, conversation_id: &str, limit: usize) -> Vec<Value> {
-    let rows: Vec<(String, String, Option<String>, Option<String>)> = state
-        .database
-        .with(|c| {
-            let mut statement = c.prepare(
-                "SELECT role, content, tool_calls, tool_call_id FROM fade_messages
-                 WHERE conversation_id = ?1 AND error IS NULL AND role != 'card' ORDER BY id DESC LIMIT ?2",
-            )?;
-            let rows = statement.query_map(params![conversation_id, limit as i64], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?;
-            rows.collect()
-        })
-        .unwrap_or_default();
-    let mut messages: Vec<Value> = rows
-        .into_iter()
-        .rev()
-        .map(|(role, content, tool_calls, tool_call_id)| {
-            let mut message = json!({ "role": role, "content": content });
-            if let Some(calls) = tool_calls.and_then(|calls| serde_json::from_str::<Value>(&calls).ok()) {
-                message["tool_calls"] = calls;
-            }
-            if let Some(id) = tool_call_id {
-                message["tool_call_id"] = json!(id);
-            }
-            message
-        })
-        .collect();
-    // a cut history must not start in the middle of a tool exchange
-    while messages.first().is_some_and(|message| message["role"] != "user") {
-        messages.remove(0);
-    }
-    messages
-}
-
 // ---- talking to deepseek ----
 
 struct Reply {
@@ -255,6 +221,30 @@ async fn complete(state: &AppState, messages: &[Value], last_round: bool) -> any
             usage["completion_tokens"].as_u64().unwrap_or(0),
         ),
     })
+}
+
+/// one bounded, tool-free request for the running summary; logged (as role "summary") so it counts toward the daily cap
+pub(crate) async fn summarize(state: &AppState, conversation_id: &str, messages: &[Value]) -> Option<String> {
+    if spent_today(state) >= state.config.ai_daily_cap_usd {
+        return None;
+    }
+    let key = state.config.ai_key.as_deref()?;
+    let body = json!({ "model": state.config.ai_model, "thinking": { "type": "disabled" }, "max_tokens": 300, "messages": messages });
+    let response = state.http.post(ENDPOINT).bearer_auth(key).json(&body).timeout(std::time::Duration::from_secs(60)).send().await.ok()?;
+    let answer: Value = response.json().await.ok()?;
+    let text = answer["choices"][0]["message"]["content"].as_str()?.trim().to_string();
+    let usage = &answer["usage"];
+    let (hit, miss, output) = (
+        usage["prompt_cache_hit_tokens"].as_u64().unwrap_or(0),
+        usage["prompt_cache_miss_tokens"].as_u64().unwrap_or(usage["prompt_tokens"].as_u64().unwrap_or(0)),
+        usage["completion_tokens"].as_u64().unwrap_or(0),
+    );
+    log(
+        state,
+        conversation_id,
+        &Logged { role: "summary".into(), content: text.clone(), model: Some(state.config.ai_model.clone()), cache_hit: hit, cache_miss: miss, output, cost_usd: cost_usd(hit, miss, output, is_peak(Utc::now())), ..Default::default() },
+    );
+    (!text.is_empty()).then_some(text)
 }
 
 /// what the person sees for one turn: Fade's words and any proposal cards
@@ -299,7 +289,7 @@ pub async fn chat(state: &AppState, conversation_id: &str, text: &str, page: Opt
             break;
         }
         let mut messages = vec![json!({ "role": "system", "content": context })];
-        messages.extend(history(state, conversation_id, HISTORY_MESSAGES));
+        messages.extend(crate::fade_history::for_round(state, conversation_id).await);
         let reply = match complete(state, &messages, round + 1 == MAX_TOOL_ROUNDS).await {
             Ok(reply) => reply,
             Err(error) => {
@@ -453,7 +443,7 @@ async fn recent_log(State(state): State<AppState>) -> AppResult<Json<Value>> {
         })?;
         rows.collect()
     })?;
-    Ok(Json(json!({ "messages": rows })))
+    Ok(Json(json!({ "messages": rows, "context": crate::fade_history::recent_context(&state) })))
 }
 
 #[cfg(test)]
