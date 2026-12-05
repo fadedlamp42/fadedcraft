@@ -24,7 +24,7 @@ export type FadeCard =
       kind: 'pack_change'
       pack_id: string
       reason: string
-      edit: { add: string[]; remove: string[]; message: string | null; game_version?: string | null; loader?: Loader | null; update_all?: boolean; allow_partial?: boolean }
+      edit: { add: string[]; remove: string[]; message: string | null; game_version?: string | null; loader?: Loader | null; update_all?: boolean; allow_partial?: boolean; remove_dependents?: boolean; remove_exclusive_dependencies?: boolean }
       added: string[]
       removed: string[]
       retarget?: string | null
@@ -35,7 +35,9 @@ export type FadeCard =
   | { kind: 'preview'; server_id: string; server_name: string; revision: number; reason: string }
   | { kind: 'move'; server_id: string; server_name: string; revision: number; could_not_load: string[]; reason: string }
   | { kind: 'end_preview'; server_id: string; server_name: string; reason: string }
-  | { kind: 'server_settings'; server_id: string; server_name: string; reason: string; properties: [string, string][] }
+  | { kind: 'server_settings'; server_id: string; server_name: string; reason: string; properties: [string, string][]; notes?: string[] }
+  | { kind: 'reset_player_stats'; server_id: string; server_name: string; player: string | null; players: { name: string; online: boolean; changes: string[] }[]; reason: string }
+  | { kind: 'command'; server_id: string; server_name: string; command: string; reason: string }
   | { kind: 'bundle_change'; bundle_id: string | null; name: string; description: string; project_ids: string[]; added: string[]; removed: string[]; reason: string }
   | { kind: 'drive'; steps: DriveStep[] }
   | { kind: 'new_pack'; name: string; game_version: string; loader: Loader; mods: string[]; bundle_ids: string[]; mod_count: number; left_out: string[]; reason: string }

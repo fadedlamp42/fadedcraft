@@ -297,9 +297,16 @@ async fn end_preview(State(state): State<AppState>, Path(id): Path<String>) -> A
     Ok(Json(json!({ "ended": preview.id })))
 }
 
-async fn move_server(State(state): State<AppState>, Path(id): Path<String>) -> AppResult<Json<Value>> {
+#[derive(Deserialize, Default)]
+struct MoveBody {
+    /// put players' changed vanilla stats back while the world is stopped (on unless said otherwise)
+    reset_player_stats: Option<bool>,
+}
+
+async fn move_server(State(state): State<AppState>, Path(id): Path<String>, body: Option<Json<MoveBody>>) -> AppResult<Json<Value>> {
     let server = find(&state, &id)?;
-    let description = crate::upgrade::move_to_preview(&state, &server).await?;
+    let reset = body.and_then(|Json(body)| body.reset_player_stats).unwrap_or(true);
+    let description = crate::upgrade::move_to_preview(&state, &server, reset).await?;
     let server = find(&state, &id)?;
     Ok(Json(json!({ "description": description, "server": describe(&state, &server).await })))
 }

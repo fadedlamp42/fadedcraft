@@ -212,6 +212,46 @@ export const NoKeyNoWebSearchSwitch = meta.story({
   },
 })
 
+const fixingHearts: FadeTurn = {
+  conversation_id: 'c1',
+  reply: 'Found it: your save still has LevelZ\'s three hearts. Tap Apply to put them back.',
+  mood: 'ok',
+  cards: [
+    { kind: 'reset_player_stats', server_id: 'pv', server_name: 'Aged (preview of r16)', player: 'fadedlamp42', players: [{ name: 'fadedlamp42', online: true, changes: ['max health is 6 (3 hearts) instead of 20 (10 hearts)'] }], reason: 'Put your hearts back' },
+    { kind: 'command', server_id: 'pv', server_name: 'Aged (preview of r16)', command: 'gamerule keepInventory true', reason: 'Keep items on death' },
+  ],
+  spent_today_usd: 0.002,
+}
+
+export const HeFixesStatsAndRunsACommandOnApply = meta.story({
+  parameters: {
+    api: {
+      'POST /api/fade/chat': fixingHearts,
+      'POST /api/servers/pv/players/reset': { reset: ['fadedlamp42: max health reset to 20 (they are online, so it applies now)'] },
+      'POST /api/servers/pv/command': { output: 'Gamerule keepInventory is now set to: true' },
+    },
+  },
+  render: () => <FadeChat onClose={() => {}} />,
+  play: async ({ canvasElement }) => {
+    localStorage.removeItem('fade-conversation')
+    const canvas = within(canvasElement)
+    await userEvent.type(canvas.getByTestId('fade-input'), 'why do I have 3 hearts?')
+    await userEvent.click(canvas.getByTestId('fade-send'))
+    await finishReveal(canvas)
+    const reset = await canvas.findByTestId('fade-card-reset_player_stats')
+    await expect(reset).toHaveTextContent('fadedlamp42: max health is 6 (3 hearts) instead of 20 (10 hearts) (online: fixed at once)')
+    await userEvent.click(within(reset).getByTestId('fade-apply'))
+    await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.path === '/api/servers/pv/players/reset')).toBe(true))
+    await expect(requests.find((request) => request.path === '/api/servers/pv/players/reset')?.body).toEqual({ player: 'fadedlamp42' })
+    // a console command shows exactly what will run
+    // applying sends "Applied: ..." back to him, and this mock answers with the cards again: use the first
+    const command = canvas.getAllByTestId('fade-card-command')[0]
+    await expect(within(command).getByTestId('fade-command')).toHaveTextContent('gamerule keepInventory true')
+    await userEvent.click(within(command).getByTestId('fade-apply'))
+    await waitFor(() => expect(requests.find((request) => request.path === '/api/servers/pv/command')?.body).toEqual({ command: 'gamerule keepInventory true' }))
+  },
+})
+
 export const TiredAfterTheDailyCap = meta.story({
   parameters: { api: { 'POST /api/fade/chat': { ...proposing, mood: 'tired', cards: [], reply: "I'm out of energy for today... I'll be floating around again tomorrow!" } } },
   render: () => <FadeChat onClose={() => {}} />,

@@ -226,6 +226,22 @@ export interface DependencyGraph {
   titles: Record<string, string>
 }
 
+/** a vanilla stat a mod changed on a player, which stays after the mod is removed */
+export interface ChangedStat {
+  attribute: string
+  label: string
+  base: number
+  vanilla: number
+  /** the config line that most likely set it */
+  likely_source: string | null
+}
+
+export interface PlayerStats {
+  uuid: string
+  name: string
+  changed: ChangedStat[]
+}
+
 export interface Edit {
   add?: string[]
   remove?: string[]
@@ -499,6 +515,8 @@ export const api = {
   stopServerIn: (id: string, countdown: Countdown) => post(`/api/servers/${id}/stop`, countdown),
   cancelScheduled: (id: string) => request(`/api/servers/${id}/scheduled`, { method: 'DELETE' }),
   command: (id: string, command: string) => post<{ output: string }>(`/api/servers/${id}/command`, { command }),
+  players: (id: string) => request<{ players: { player: PlayerStats; online: boolean }[] }>(`/api/servers/${id}/players`),
+  resetPlayerStats: (id: string, player?: string) => post<{ reset: string[] }>(`/api/servers/${id}/players/reset`, { player }),
   markWarningSeen: (packId: string, key: string, seen: boolean) =>
     request<{ seen: boolean }>(`/api/packs/${packId}/seen-warnings/${encodeURIComponent(key)}`, { method: seen ? 'PUT' : 'DELETE' }),
   fixServer: (id: string, action: FixAction, countdown?: Countdown) =>

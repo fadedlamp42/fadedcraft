@@ -4,6 +4,7 @@
 //! one binary serves the json api under /api and the built web app at /.
 
 mod api_packs;
+mod api_players;
 mod api_server_config;
 mod api_servers;
 mod autofix;
@@ -26,6 +27,7 @@ mod fade;
 mod fade_code;
 mod fade_flow;
 mod fade_history;
+mod fade_players;
 mod fade_servers;
 mod fade_tools;
 mod fade_web;
@@ -46,6 +48,7 @@ mod dependencies;
 mod fork;
 mod api_presets;
 mod ping;
+mod players;
 mod properties;
 mod resolve;
 mod sleep;
@@ -134,6 +137,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/health", get(|| async { Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") })) }))
         .merge(api_packs::routes())
         .merge(api_servers::routes())
+        .merge(api_players::routes())
         .merge(api_server_config::routes())
         .merge(api_presets::routes())
         .merge(bundles::routes())

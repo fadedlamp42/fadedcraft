@@ -75,11 +75,28 @@ function PlanView({ plan }: { plan: UpgradePlan }) {
           </div>
         </div>
       )}
+      {(plan.players ?? []).length > 0 && (
+        <div data-testid="changed-players">
+          <div className="flex items-center gap-1.5 font-medium text-amber-300">
+            <Users className="size-4" /> Players with changed stats
+          </div>
+          <ul className="mt-1 flex flex-col gap-1">
+            {(plan.players ?? []).map((player) => (
+              <li key={player.uuid}>
+                <span className="font-medium text-zinc-100">{player.name}</span>:{' '}
+                {player.changed.map((stat) => `${stat.label} ${stat.base} instead of ${stat.vanilla}${stat.likely_source ? ` (probably ${stat.likely_source.split(':')[0]})` : ''}`).join('; ')}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-1 text-xs text-zinc-500">A mod wrote these into the players' saves, and removing it does not undo them. The move puts them back to vanilla unless you untick it below.</div>
+        </div>
+      )}
     </div>
   )
 }
 
-function PreviewCard({ previewId, server, booted }: { previewId: string; server: DescribedServer; booted: boolean }) {
+function PreviewCard({ previewId, server, booted, changedPlayers }: { previewId: string; server: DescribedServer; booted: boolean; changedPlayers: number }) {
+  const [resetStats, setResetStats] = useState(true)
   const toast = useToast()
   const queryClient = useQueryClient()
   const preview = useQuery({ queryKey: ['server', previewId], queryFn: () => api.server(previewId), refetchInterval: 3000 })
@@ -91,7 +108,7 @@ function PreviewCard({ previewId, server, booted }: { previewId: string; server:
   }
   const end = useMutation({ mutationFn: () => upgradeApi.endPreview(server.server.id), onSuccess: refresh })
   const move = useMutation({
-    mutationFn: () => upgradeApi.move(server.server.id),
+    mutationFn: () => upgradeApi.move(server.server.id, resetStats),
     onSuccess: (result) => {
       toast('green', result.description)
       refresh()
@@ -129,6 +146,12 @@ function PreviewCard({ previewId, server, booted }: { previewId: string; server:
         </div>
       )}
       {described && described.status.repairs.length > 0 && <div className="text-xs text-amber-300">Autofix on the preview: {described.status.repairs.join('; ')}</div>}
+      {changedPlayers > 0 && (
+        <label className="flex items-center gap-2 text-xs text-zinc-300">
+          <input type="checkbox" data-testid="reset-player-stats" checked={resetStats} onChange={(event) => setResetStats(event.target.checked)} />
+          Put {changedPlayers === 1 ? "the player's" : `${changedPlayers} players'`} changed stats back to vanilla while moving
+        </label>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button
           variant="primary"
@@ -190,7 +213,7 @@ export default function UpgradePanel({ described }: { described: DescribedServer
       {target !== server.revision && plan.data && <PlanView plan={plan.data} />}
       {target !== server.revision && plan.isLoading && <div className="text-sm text-zinc-500">Scanning the world…</div>}
       {plan.data?.preview ? (
-        <PreviewCard previewId={plan.data.preview.id} server={described} booted={plan.data.preview_booted} />
+        <PreviewCard previewId={plan.data.preview.id} server={described} booted={plan.data.preview_booted} changedPlayers={plan.data.players?.length ?? 0} />
       ) : (
         target !== server.revision && (
           <div className="flex flex-wrap items-center gap-2">

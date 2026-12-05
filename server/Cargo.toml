@@ -11,6 +11,7 @@ anyhow = "1"
 axum = { version = "0.8", features = ["macros"] }
 bollard = "0.18"
 chrono = { version = "0.4", features = ["serde"] }
+fastnbt = "2.6.3"
 flate2 = "1"
 futures-util = "0.3"
 regex = "1"

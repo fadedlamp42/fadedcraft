@@ -3,6 +3,7 @@
 // mirrors server/src/upgrade.rs and world_scan.rs.
 
 import { post, request, type DescribedServer, type Diff, type Server } from './api'
+import type { PlayerStats } from './api'
 
 export interface ModFootprint {
   mod_id: string
@@ -29,12 +30,14 @@ export interface UpgradePlan {
   scan: { worlds: string[]; chunks_read: number; unreadable_chunks: number }
   preview: Server | null
   preview_booted: boolean
+  /** players whose vanilla stats a mod changed; the move can put them back */
+  players?: PlayerStats[]
 }
 
 export const upgradeApi = {
   plan: (id: string, revision?: number) => request<UpgradePlan>(`/api/servers/${id}/upgrade${revision ? `?revision=${revision}` : ''}`),
   startPreview: (id: string, revision?: number) => post<DescribedServer>(`/api/servers/${id}/preview`, { revision }),
   endPreview: (id: string) => request<{ ended: string }>(`/api/servers/${id}/preview`, { method: 'DELETE' }),
-  move: (id: string) => post<{ description: string; server: DescribedServer }>(`/api/servers/${id}/move`),
+  move: (id: string, resetPlayerStats = true) => post<{ description: string; server: DescribedServer }>(`/api/servers/${id}/move`, { reset_player_stats: resetPlayerStats }),
   setSpawn: (id: string, player: string) => post<{ output: string }>(`/api/servers/${id}/spawn`, { player }),
 }

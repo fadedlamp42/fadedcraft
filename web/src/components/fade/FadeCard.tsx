@@ -75,9 +75,20 @@ export function CardView({ card, onDone }: { card: FadeCard; onDone?: (outcome: 
           loader: card.edit.loader ?? undefined,
           update_all: card.edit.update_all || undefined,
           allow_partial: card.edit.allow_partial || undefined,
+          // "remove with what needs it": without these the removal comes back as kept
+          remove_dependents: card.edit.remove_dependents || undefined,
+          remove_exclusive_dependencies: card.edit.remove_exclusive_dependencies || undefined,
         })
         if (!result.committed) throw new Error(result.reason ?? 'the pack could not take that change')
         return `Saved as r${result.revision}`
+      }
+      if (card.kind === 'reset_player_stats') {
+        const result = await api.resetPlayerStats(card.server_id, card.player ?? undefined)
+        return result.reset.length > 0 ? result.reset.join('; ') : 'nothing needed resetting'
+      }
+      if (card.kind === 'command') {
+        const result = await api.command(card.server_id, card.command)
+        return `ran "${card.command}" on ${card.server_name}${result.output.trim() ? `: ${result.output.trim()}` : ''}`
       }
       const result = await api.saveSettings(card.server_id, { properties: card.properties, then: 'save' })
       return result.outcome
@@ -150,8 +161,29 @@ export function CardView({ card, onDone }: { card: FadeCard; onDone?: (outcome: 
         </div>
       )}
       {card.kind === 'server_settings' && (
-        <div className="mt-1.5 font-mono text-xs text-zinc-300">
-          {card.server_name}: {card.properties.map(([key, value]) => `${key}=${value}`).join(', ')}
+        <>
+          <div className="mt-1.5 font-mono text-xs break-all text-zinc-300">
+            {card.server_name}: {card.properties.map(([key, value]) => `${key}=${value}`).join(', ')}
+          </div>
+          {(card.notes ?? []).map((note) => (
+            <div key={note} className="mt-1 text-xs text-amber-300">
+              {note}
+            </div>
+          ))}
+        </>
+      )}
+      {card.kind === 'reset_player_stats' && (
+        <ul className="mt-1.5 flex flex-col gap-0.5 text-xs text-zinc-300" data-testid="reset-players">
+          {card.players.map((player) => (
+            <li key={player.name}>
+              <span className="font-semibold">{player.name}</span>: {player.changes.join('; ')} {player.online ? '(online: fixed at once)' : '(offline: fixed in their save)'}
+            </li>
+          ))}
+        </ul>
+      )}
+      {card.kind === 'command' && (
+        <div className="mt-1.5 text-xs text-zinc-300">
+          On {card.server_name}, run: <code className="block mt-1 rounded bg-ink-950 px-2 py-1 font-mono break-all text-zinc-100" data-testid="fade-command">{card.command}</code>
         </div>
       )}
       {state === 'waiting' ? (

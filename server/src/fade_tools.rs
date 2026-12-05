@@ -48,6 +48,7 @@ fn tool_definitions(code_reading: bool, web_search: bool) -> Value {
     if let Value::Array(tools) = &mut all {
         tools.extend(crate::fade_flow::definitions());
         tools.extend(crate::fade_servers::definitions());
+        tools.extend(crate::fade_players::definitions());
         if code_reading {
             tools.extend(crate::fade_code::definitions());
         }
@@ -197,6 +198,9 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
     }
     if crate::fade_flow::handles(name) {
         return crate::fade_flow::run(state, name, arguments).await;
+    }
+    if crate::fade_players::handles(name) {
+        return crate::fade_players::run(state, name, arguments).await;
     }
     if crate::fade_code::handles(name) {
         return crate::fade_code::run(state, name, arguments).await;
@@ -474,12 +478,15 @@ fn propose_server_settings(state: &AppState, args: ServerSettingsArgs) -> Result
         return Err(refused("propose between 1 and 12 settings"));
     }
     let mut edits = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
     for (key, value) in &args.settings {
         if MANAGED_KEYS.contains(&key.as_str()) {
             return Err(refused(format!("{key} is managed by fadedcraft itself")));
         }
-        if !SCHEMA.iter().any(|setting| setting.key == key) {
-            return Err(refused(format!("{key} is not a setting fadedcraft knows")));
+        // any server.properties key may be proposed; the person sees it on the card and the
+        // same validation as the settings page runs below. keys only read at world creation say so
+        if let Some(setting) = SCHEMA.iter().find(|setting| setting.key == key).filter(|setting| setting.new_world_only) {
+            notes.push(format!("{} ({key}) is only read when a world is first created: {}", setting.label, setting.help));
         }
         let value = match value {
             Value::String(text) => text.clone(),
@@ -489,8 +496,8 @@ fn propose_server_settings(state: &AppState, args: ServerSettingsArgs) -> Result
     }
     // the same validation the settings page runs, on a scratch copy
     apply_edits(&mut PropertiesFile::parse(""), &edits).map_err(|error| refused(error.to_string()))?;
-    let card = json!({ "kind": "server_settings", "server_id": server.id, "server_name": server.name, "reason": args.reason, "properties": edits });
-    Ok(Outcome { for_model: json!({ "proposed": edits, "waiting_for": "the person to tap Apply" }).to_string(), card: Some(card) })
+    let card = json!({ "kind": "server_settings", "server_id": server.id, "server_name": server.name, "reason": args.reason, "properties": edits, "notes": notes });
+    Ok(Outcome { for_model: json!({ "proposed": edits, "notes": notes, "waiting_for": "the person to tap Apply" }).to_string(), card: Some(card) })
 }
 
 #[cfg(test)]
@@ -508,7 +515,7 @@ mod tests {
         unique.sort();
         unique.dedup();
         assert_eq!(unique.len(), names.len(), "{names:?}");
-        for flow in ["propose_bundle_change", "propose_new_pack", "propose_verify", "propose_server", "drive_ui", "list_servers", "server_upgrade_plan", "propose_server_action", "propose_preview", "propose_move", "propose_end_preview", "get_dependencies", "web_search", "read_code", "search_code", "list_code"] {
+        for flow in ["propose_bundle_change", "propose_new_pack", "propose_verify", "propose_server", "drive_ui", "list_servers", "server_upgrade_plan", "propose_server_action", "propose_preview", "propose_move", "propose_end_preview", "get_dependencies", "inspect_players", "propose_reset_player_stats", "propose_command", "web_search", "read_code", "search_code", "list_code"] {
             assert!(names.iter().any(|name| name == flow), "{flow}");
         }
     }

@@ -47,6 +47,9 @@ pub struct Plan {
     pub preview: Option<Server>,
     /// a preview of exactly this target reached "Done", so the move may go ahead
     pub preview_booted: bool,
+    /// players whose vanilla stats a mod changed (max health and the like); a removed
+    /// mod leaves them changed, and the move can put them back
+    pub players: Vec<crate::players::PlayerStats>,
 }
 
 pub fn revision_of(state: &AppState, server: &Server, number: Option<i64>) -> AppResult<Revision> {
@@ -104,7 +107,8 @@ pub async fn plan(state: &AppState, server: &Server, target: Option<i64>) -> App
         Some(preview) => preview.revision.unwrap_or(0) >= target.number && state.hosting.status(&preview.id).await.boot_seconds.is_some(),
         None => false,
     };
-    Ok(Plan { from_revision: current.number, to_revision: target.number, diff: changes, leaving, scan, preview, preview_booted })
+    let players = crate::players::inspect(&state.hosting.data_directory(&server.id), &crate::api_players::world_folder(state, server)).into_iter().filter(|player| !player.changed.is_empty()).collect();
+    Ok(Plan { from_revision: current.number, to_revision: target.number, diff: changes, leaving, scan, preview, preview_booted, players })
 }
 
 /// copy a server's worlds and settings into another server's directory,
@@ -211,7 +215,9 @@ pub async fn end_preview(state: &AppState, preview: &Server) -> AppResult<()> {
 /// move the real world to what its preview runs. refuses without a preview that
 /// reached "Done", and while the real server is running (stop it first, with a
 /// countdown, so nobody is cut off mid-fight).
-pub async fn move_to_preview(state: &AppState, server: &Server) -> AppResult<String> {
+/// `reset_player_stats`: after the backup, put players' changed vanilla stats back (a removed
+/// mod's three-heart max health otherwise stays on them)
+pub async fn move_to_preview(state: &AppState, server: &Server, reset_player_stats: bool) -> AppResult<String> {
     let preview = preview_for(state, &server.id)?.ok_or_else(|| AppError::BadRequest("preview the move first; it boots a copy of the world on the new revision".into()))?;
     if state.hosting.status(&preview.id).await.boot_seconds.is_none() {
         return Err(AppError::BadRequest("the preview has not finished booting; wait for it to say Done".into()));
@@ -224,6 +230,12 @@ pub async fn move_to_preview(state: &AppState, server: &Server) -> AppResult<Str
     let pack = state.database.get_pack(&pack_id)?.ok_or_else(|| AppError::NotFound(format!("no pack {pack_id}")))?;
     let from = server.revision.unwrap_or(0);
     let backup = crate::backups::create(state, server, &format!("before-move-to-r{}", target.number)).await?;
+    // the server is stopped, so every player file can be edited safely
+    let reset = if reset_player_stats {
+        crate::players::reset_offline(&state.hosting.data_directory(&server.id), &crate::api_players::world_folder(state, server), None).map_err(AppError::Internal)?
+    } else {
+        vec![]
+    };
     let mut moved = server.clone();
     moved.revision = Some(target.number);
     moved.game_version = target.lockfile.game_version.clone();
@@ -234,7 +246,10 @@ pub async fn move_to_preview(state: &AppState, server: &Server) -> AppResult<Str
     state.database.update_server(&moved)?;
     crate::verify::stage_pack(&state.hosting, &moved, &pack, &target)?;
     end_preview(state, &preview).await?;
-    let description = format!("moved from r{from} to r{} (backup {} first)", target.number, backup.name);
+    let mut description = format!("moved from r{from} to r{} (backup {} first)", target.number, backup.name);
+    if !reset.is_empty() {
+        description.push_str(&format!("; {}", reset.join("; ")));
+    }
     state.hosting.note(&server.id, format!("[fadedcraft] {description}")).await;
     state.hosting.forget_repairs(&server.id).await;
     crate::lifecycle::start(state, &moved).await?;

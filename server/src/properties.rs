@@ -69,6 +69,8 @@ pub const SCHEMA: &[Setting] = &[
     world_setting("level-seed", "Seed", Kind::Text, "", "The number the world is generated from. The same seed makes the same terrain. Empty picks a random one."),
     world_setting("level-type", "World type", Kind::Choice { options: &["minecraft:normal", "minecraft:flat", "minecraft:large_biomes", "minecraft:amplified", "minecraft:single_biome_surface"] }, "minecraft:normal", "The shape of new terrain: normal, flat, huge biomes, or amplified mountains."),
     world_setting("generate-structures", "Generate structures", Kind::Boolean, "true", "Villages, temples and other built structures in new terrain."),
+    world_setting("initial-enabled-packs", "Data packs for a new world", Kind::Text, "vanilla", "Only read when the world is first created. After that the world itself remembers which data packs are on (in level.dat), and packs from removed mods drop out on their own, so editing this does nothing to an existing world."),
+    world_setting("initial-disabled-packs", "Data packs off in a new world", Kind::Text, "", "Only read when the world is first created; an existing world keeps its own list. Editing it does nothing to a world that already exists."),
 ];
 
 /// the file as lines, so saving changes only the lines whose values changed

@@ -81,6 +81,24 @@ export const PreviewBootedMoveUnlocks = meta.story({
   },
 })
 
+/** aged after LevelZ: her save still says three hearts */
+const threeHearts = { uuid: 'd1ee', name: 'fadedlamp42', changed: [{ attribute: 'minecraft:generic.max_health', label: 'max health', base: 6, vanilla: 20, likely_source: 'config/levelz.json5: "healthBase": 6.0,' }] }
+
+export const AMoveResetsStatsARemovedModLeft = meta.story({
+  parameters: { api: { '/api/packs/p2': packAnswer, '/api/servers/s1/upgrade': { ...plan(true), players: [threeHearts] }, '/api/servers/pv': previewServer, 'POST /api/servers/s1/move': { description: 'moved; fadedlamp42: max health reset to 20', server: stopped } } },
+  render: () => <UpgradePanel described={stopped} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByTestId('changed-players')).toHaveTextContent('fadedlamp42: max health 6 instead of 20 (probably config/levelz.json5)')
+    const reset = canvas.getByTestId('reset-player-stats')
+    await expect(reset).toBeChecked()
+    window.confirm = () => true
+    await userEvent.click(canvas.getByTestId('move-server'))
+    await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.path === '/api/servers/s1/move')).toBe(true))
+    await expect(requests.find((request) => request.path === '/api/servers/s1/move')?.body).toEqual({ reset_player_stats: true })
+  },
+})
+
 export const RunningServerMustStopFirst = meta.story({
   parameters: { api: { '/api/packs/p2': packAnswer, '/api/servers/s1/upgrade': plan(true), '/api/servers/pv': previewServer } },
   render: () => <UpgradePanel described={{ ...stopped, status: { ...stopped.status, phase: 'ready' } }} />,
