@@ -13,6 +13,10 @@
 //!   mining does, counts what dropped and removes it, leaving the world as it
 //!   was; proves whether a block's loot works apart from the player
 //!
+//! while anyone is playing, nothing here touches the world: `inspect_world`
+//! reads the last autosave instead of saving (a save can stall a big world for
+//! a second) and `test_block_drop` refuses.
+//!
 //! born on Aged (12-05), where "nothing drops" needed every one of these.
 
 use serde::Deserialize;
@@ -46,7 +50,7 @@ pub fn definitions() -> Vec<Value> {
             json!({ "server_id": text("server id"), "path": text("path inside the server folder, e.g. config/treechop-common.toml") }), &["server_id", "path"]),
         tool("query_console", "Run one read-only console command on a running server and get its answer: list, data get ..., execute ... if/unless ... (or execute ... run <another read-only command>), gamerule <name> (no value), time query, difficulty, seed, attribute <player> <attribute> get, scoreboard players list. Anything that would change the world is refused; propose_command is for those.",
             json!({ "server_id": text("server id"), "command": text("the command without a leading slash") }), &["server_id", "command"]),
-        tool("test_block_drop", "Check whether a block's loot works apart from any player: places the block high above spawn, breaks it the way mining by hand does, reports what dropped, removes it, and leaves the world as it was. If it drops here but not for a player, something about the player or the mining (a mod like TreeChop, the wrong tool, game mode) is the cause.",
+        tool("test_block_drop", "Check whether a block's loot works apart from any player: places the block high above spawn, breaks it the way mining by hand does, reports what dropped, removes it, and leaves the world as it was. If it drops here but not for a player, something about the player or the mining (a mod like TreeChop, the wrong tool, game mode) is the cause. Only runs with nobody on the server.",
             json!({ "server_id": text("server id"), "block": text("block id, e.g. minecraft:oak_log") }), &["server_id", "block"]),
     ]
 }
@@ -154,8 +158,11 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
                 let server = server_of(&args.server_id)?;
                 let directory = state.hosting.data_directory(&server.id);
                 let world = crate::api_players::world_folder(state, &server);
-                // a running server keeps the newest stats in memory; ask it to write them first
-                if state.hosting.is_running(&server.id).await {
+                // a running server keeps the newest stats in memory. with nobody on, ask it to write them
+                // first; with players on, read the last autosave instead, since saving a big world can stall
+                // the game for a second and players would feel it
+                let players_online = !state.hosting.status(&server.id).await.players.is_empty();
+                if state.hosting.is_running(&server.id).await && !players_online {
                     let _ = crate::lifecycle::command(state, &server, "save-all").await;
                     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
                 }
@@ -176,6 +183,7 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
                     "operators": std::fs::read_to_string(directory.join("ops.json")).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()),
                     "players": facts.players,
                     "note": "mined vs picked_up: a block mined but never picked up may simply drop nothing by hand (needs_to_drop says what it needs)",
+                    "freshness": if players_online { "players are on, so this is the last autosave (up to about 5 minutes old); the world was not saved for this" } else { "saved just now" },
                 })))
             }
             "search_server_files" => {
@@ -209,6 +217,11 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
                 let args: BlockArgs = serde_json::from_value(parse(arguments)).map_err(|error| refused(format!("bad arguments: {error}")))?;
                 let block = plain_block_id(&args.block).ok_or_else(|| refused("give a block id like minecraft:oak_log"))?;
                 let server = server_of(&args.server_id)?;
+                // nothing Fade does on his own may touch a world while people are playing in it
+                let online = state.hosting.status(&server.id).await.players;
+                if !online.is_empty() {
+                    return Err(refused(format!("{} is playing on {} right now; the drop test only runs with nobody on", online.join(" and "), server.name)));
+                }
                 // only ever over air: the test must leave the world exactly as it found it
                 let empty = console(state, &server, &format!("execute if block {TEST_SPOT} minecraft:air")).await?;
                 if !empty.contains("passed") {
