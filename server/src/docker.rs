@@ -290,3 +290,23 @@ mod usage_tests {
         assert_eq!(usage.cpu_percent, 160.0, "2 of 10 units across 8 cores is 1.6 cores");
     }
 }
+
+/// one file out of a running container (docker's archive api, a tar of it); reads only
+pub async fn read_file(docker: &Docker, server_id: &str, path: &str) -> anyhow::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut stream = docker.download_from_container(&container_name(server_id), Some(bollard::container::DownloadFromContainerOptions { path: path.to_string() }));
+    let mut tar_bytes = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        tar_bytes.extend_from_slice(&chunk?);
+    }
+    let mut archive = tar::Archive::new(std::io::Cursor::new(tar_bytes));
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        if entry.header().entry_type().is_file() {
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes)?;
+            return Ok(bytes);
+        }
+    }
+    anyhow::bail!("{path} holds no file")
+}

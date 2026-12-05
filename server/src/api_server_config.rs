@@ -28,6 +28,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/servers/{id}/files", get(list_files))
         .route("/api/servers/{id}/files/content", get(read_file).put(write_file))
         .route("/api/servers/{id}/files/history", get(file_history))
+        .route("/api/servers/{id}/files/keys", post(set_file_keys))
         .route("/api/servers/{id}/backups", get(list_backups).post(take_backup))
         .route("/api/servers/{id}/backups/restore", post(restore_backup))
         .route("/api/servers/{id}/new-world", post(new_world))
@@ -171,6 +172,28 @@ async fn write_file(State(state): State<AppState>, Path(id): Path<String>, Json(
     state.database.record_config_edit(&id, &body.path, before.as_deref(), &body.content)?;
     let outcome = apply_then(&state, &server, body.then).await?;
     Ok(Json(json!({ "saved": true, "outcome": outcome })))
+}
+
+#[derive(Deserialize)]
+struct KeysBody {
+    path: String,
+    /// [key, new value as written in the file]
+    changes: Vec<(String, String)>,
+}
+
+/// change named settings in a config file, leaving every other line alone; saved with undo history
+async fn set_file_keys(State(state): State<AppState>, Path(id): Path<String>, Json(body): Json<KeysBody>) -> AppResult<Json<Value>> {
+    let server = find(&state, &id)?;
+    if body.changes.is_empty() {
+        return Err(AppError::BadRequest("name at least one setting to change".into()));
+    }
+    let directory = state.hosting.data_directory(&id);
+    let text = files::read(&directory, &body.path)?;
+    let changed = crate::config_keys::set(&text, &body.changes).map_err(AppError::BadRequest)?;
+    let before = files::write(&directory, &body.path, &changed)?;
+    state.database.record_config_edit(&id, &body.path, before.as_deref(), &changed)?;
+    let running = state.hosting.is_running(&server.id).await;
+    Ok(Json(json!({ "saved": true, "restart_needed": running, "changes": body.changes })))
 }
 
 async fn file_history(State(state): State<AppState>, Path(id): Path<String>, Query(query): Query<PathQuery>) -> AppResult<Json<Value>> {

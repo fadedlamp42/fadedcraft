@@ -252,6 +252,30 @@ export const HeFixesStatsAndRunsACommandOnApply = meta.story({
   },
 })
 
+const tamingLag: FadeTurn = {
+  conversation_id: 'c1',
+  reply: 'Not memory: the game froze while Distant Horizons generated far terrain. Tap Apply to rein it in, then restart when nobody is on.',
+  mood: 'ok',
+  cards: [{ kind: 'config_change', server_id: 's3', server_name: 'Aged', path: 'config/DistantHorizons.toml', changes: [['maxGenerationRequestDistance', '4096', '1024'], ['threadRunTimeRatio', '"1.0"', '"0.5"']], reason: 'Less far-terrain generation competing with the game' }],
+  spent_today_usd: 0.003,
+}
+
+export const HeTamesLagWithAConfigChange = meta.story({
+  parameters: { api: { 'POST /api/fade/chat': tamingLag, 'POST /api/servers/s3/files/keys': { saved: true, restart_needed: true } } },
+  render: () => <FadeChat onClose={() => {}} />,
+  play: async ({ canvasElement }) => {
+    localStorage.removeItem('fade-conversation')
+    const canvas = within(canvasElement)
+    await userEvent.type(canvas.getByTestId('fade-input'), 'we keep rubberbanding')
+    await userEvent.click(canvas.getByTestId('fade-send'))
+    await finishReveal(canvas)
+    const card = await canvas.findByTestId('fade-card-config_change')
+    await expect(within(card).getByTestId('config-change')).toHaveTextContent('maxGenerationRequestDistance: 4096 → 1024')
+    await userEvent.click(within(card).getByTestId('fade-apply'))
+    await waitFor(() => expect(requests.find((request) => request.path === '/api/servers/s3/files/keys')?.body).toEqual({ path: 'config/DistantHorizons.toml', changes: [['maxGenerationRequestDistance', '1024'], ['threadRunTimeRatio', '"0.5"']] }))
+  },
+})
+
 export const TiredAfterTheDailyCap = meta.story({
   parameters: { api: { 'POST /api/fade/chat': { ...proposing, mood: 'tired', cards: [], reply: "I'm out of energy for today... I'll be floating around again tomorrow!" } } },
   render: () => <FadeChat onClose={() => {}} />,

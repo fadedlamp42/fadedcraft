@@ -516,6 +516,8 @@ export const api = {
   cancelScheduled: (id: string) => request(`/api/servers/${id}/scheduled`, { method: 'DELETE' }),
   command: (id: string, command: string) => post<{ output: string }>(`/api/servers/${id}/command`, { command }),
   players: (id: string) => request<{ players: { player: PlayerStats; online: boolean }[] }>(`/api/servers/${id}/players`),
+  setFileKeys: (id: string, path: string, changes: [string, string][]) =>
+    post<{ saved: boolean; restart_needed: boolean }>(`/api/servers/${id}/files/keys`, { path, changes }),
   resetPlayerStats: (id: string, player?: string) => post<{ reset: string[] }>(`/api/servers/${id}/players/reset`, { player }),
   markWarningSeen: (packId: string, key: string, seen: boolean) =>
     request<{ seen: boolean }>(`/api/packs/${packId}/seen-warnings/${encodeURIComponent(key)}`, { method: seen ? 'PUT' : 'DELETE' }),

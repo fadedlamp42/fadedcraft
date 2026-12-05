@@ -86,6 +86,10 @@ export function CardView({ card, onDone }: { card: FadeCard; onDone?: (outcome: 
         const result = await api.resetPlayerStats(card.server_id, card.player ?? undefined)
         return result.reset.length > 0 ? result.reset.join('; ') : 'nothing needed resetting'
       }
+      if (card.kind === 'config_change') {
+        const result = await api.setFileKeys(card.server_id, card.path, card.changes.map(([key, , to]) => [key, to]))
+        return `changed ${card.changes.map(([key, from, to]) => `${key} ${from} -> ${to}`).join(', ')} in ${card.path}${result.restart_needed ? `; ${card.server_name} needs a restart to use it` : ''}`
+      }
       if (card.kind === 'command') {
         const result = await api.command(card.server_id, card.command)
         return `ran "${card.command}" on ${card.server_name}${result.output.trim() ? `: ${result.output.trim()}` : ''}`
@@ -180,6 +184,21 @@ export function CardView({ card, onDone }: { card: FadeCard; onDone?: (outcome: 
             </li>
           ))}
         </ul>
+      )}
+      {card.kind === 'config_change' && (
+        <div className="mt-1.5 text-xs text-zinc-300" data-testid="config-change">
+          <div>
+            {card.server_name}, <span className="font-mono">{card.path}</span>:
+          </div>
+          <ul className="mt-1 flex flex-col gap-0.5 font-mono break-all">
+            {card.changes.map(([key, from, to]) => (
+              <li key={key}>
+                {key}: {from} → <span className="text-grass-300">{to}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-1 text-zinc-500">Saved with undo in the Files tab; a restart applies it.</div>
+        </div>
       )}
       {card.kind === 'command' && (
         <div className="mt-1.5 text-xs text-zinc-300">

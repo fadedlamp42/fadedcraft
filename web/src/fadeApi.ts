@@ -38,6 +38,7 @@ export type FadeCard =
   | { kind: 'server_settings'; server_id: string; server_name: string; reason: string; properties: [string, string][]; notes?: string[] }
   | { kind: 'reset_player_stats'; server_id: string; server_name: string; player: string | null; players: { name: string; online: boolean; changes: string[] }[]; reason: string }
   | { kind: 'command'; server_id: string; server_name: string; command: string; reason: string }
+  | { kind: 'config_change'; server_id: string; server_name: string; path: string; changes: [string, string, string][]; reason: string }
   | { kind: 'bundle_change'; bundle_id: string | null; name: string; description: string; project_ids: string[]; added: string[]; removed: string[]; reason: string }
   | { kind: 'drive'; steps: DriveStep[] }
   | { kind: 'new_pack'; name: string; game_version: string; loader: Loader; mods: string[]; bundle_ids: string[]; mod_count: number; left_out: string[]; reason: string }
