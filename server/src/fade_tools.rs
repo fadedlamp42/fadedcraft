@@ -49,6 +49,8 @@ fn tool_definitions(code_reading: bool, web_search: bool) -> Value {
         tools.extend(crate::fade_flow::definitions());
         tools.extend(crate::fade_servers::definitions());
         tools.extend(crate::fade_players::definitions());
+        tools.extend(crate::fade_world::definitions());
+        tools.extend(crate::fade_mods::definitions());
         if code_reading {
             tools.extend(crate::fade_code::definitions());
         }
@@ -198,6 +200,12 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
     }
     if crate::fade_flow::handles(name) {
         return crate::fade_flow::run(state, name, arguments).await;
+    }
+    if crate::fade_world::handles(name) {
+        return crate::fade_world::run(state, name, arguments).await;
+    }
+    if crate::fade_mods::handles(name) {
+        return crate::fade_mods::run(state, name, arguments).await;
     }
     if crate::fade_players::handles(name) {
         return crate::fade_players::run(state, name, arguments).await;
@@ -515,7 +523,7 @@ mod tests {
         unique.sort();
         unique.dedup();
         assert_eq!(unique.len(), names.len(), "{names:?}");
-        for flow in ["propose_bundle_change", "propose_new_pack", "propose_verify", "propose_server", "drive_ui", "list_servers", "server_upgrade_plan", "propose_server_action", "propose_preview", "propose_move", "propose_end_preview", "get_dependencies", "inspect_players", "propose_reset_player_stats", "propose_command", "web_search", "read_code", "search_code", "list_code"] {
+        for flow in ["propose_bundle_change", "propose_new_pack", "propose_verify", "propose_server", "drive_ui", "list_servers", "server_upgrade_plan", "propose_server_action", "propose_preview", "propose_move", "propose_end_preview", "get_dependencies", "inspect_players", "propose_reset_player_stats", "propose_command", "read_server_log", "inspect_world", "search_server_files", "read_server_file", "query_console", "test_block_drop", "get_mod_page", "search_pack_mods", "web_search", "read_code", "search_code", "list_code"] {
             assert!(names.iter().any(|name| name == flow), "{flow}");
         }
     }

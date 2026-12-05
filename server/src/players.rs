@@ -63,7 +63,7 @@ pub struct PlayerStats {
     pub changed: Vec<Changed>,
 }
 
-fn read_nbt(path: &Path) -> anyhow::Result<Value> {
+pub(crate) fn read_nbt(path: &Path) -> anyhow::Result<Value> {
     let mut bytes = Vec::new();
     GzDecoder::new(std::fs::File::open(path)?).read_to_end(&mut bytes)?;
     Ok(fastnbt::from_bytes(&bytes)?)
@@ -147,13 +147,13 @@ fn config_files(server_directory: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
-fn names(server_directory: &Path) -> HashMap<String, String> {
+pub(crate) fn names(server_directory: &Path) -> HashMap<String, String> {
     let text = std::fs::read_to_string(server_directory.join("usercache.json")).unwrap_or_default();
     let entries: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap_or_default();
     entries.iter().filter_map(|entry| Some((entry["uuid"].as_str()?.to_string(), entry["name"].as_str()?.to_string()))).collect()
 }
 
-fn player_files(world: &Path) -> Vec<(String, PathBuf)> {
+pub(crate) fn player_files(world: &Path) -> Vec<(String, PathBuf)> {
     let mut files: Vec<(String, PathBuf)> = std::fs::read_dir(world.join("playerdata"))
         .into_iter()
         .flatten()
