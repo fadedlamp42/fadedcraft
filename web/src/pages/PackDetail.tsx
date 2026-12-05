@@ -18,6 +18,7 @@ import Retarget from '../components/Retarget'
 import VersionPicker from '../components/VersionPicker'
 import { Badge, Button, Card, ClientBadge, LoaderBadge, ModIcon, SideBadges, VerificationBadge, useToast } from '../ui'
 import { ClientCheckPanel } from '../components/ClientCheckPanel'
+import PackDependencies from '../components/PackDependencies'
 
 function VerificationPanel({ revision, onFix, fixing }: { revision: Revision; onFix: (fix: Fix) => void; fixing: Fix | null }) {
   const verification = revision.verification
@@ -99,7 +100,7 @@ export default function PackDetail() {
   const toast = useToast()
   const queryClient = useQueryClient()
   const openMod = useOpenMod()
-  const [tab, setTab] = useState<'mods' | 'summary' | 'bundles' | 'history' | 'retarget'>('mods')
+  const [tab, setTab] = useState<'mods' | 'dependencies' | 'summary' | 'bundles' | 'history' | 'retarget'>('mods')
   const [viewing, setViewing] = useState<number | null>(null)
   const pack = useQuery({ queryKey: ['pack', id], queryFn: () => api.pack(id), refetchInterval: 4000 })
   const latest = pack.data?.pack.latest_revision ?? 0
@@ -118,7 +119,9 @@ export default function PackDetail() {
     mutationFn: (projectId: string) => api.commit(id, { remove: [projectId] }),
     onSuccess: (result) => {
       refresh()
-      toast(result.committed ? 'green' : 'red', result.committed ? `${result.proposal.message} → r${result.revision}` : 'Nothing removed')
+      // a removal that cannot happen says why ("LevelZ stays: JobsAddon needs it"), never just "Nothing removed"
+      const why = result.reason && result.reason !== 'nothing changed' ? `${result.reason}. The Dependencies tab can remove them together.` : 'Nothing removed'
+      toast(result.committed ? 'green' : 'red', result.committed ? `${result.proposal.message} → r${result.revision}` : why)
     },
   })
   const [autofix, setAutofix] = useState(true)
@@ -265,7 +268,7 @@ export default function PackDetail() {
       )}
 
       <div className="scrollbar-thin flex gap-1 overflow-x-auto border-b border-ink-700">
-        {(['mods', 'summary', 'bundles', 'history', 'retarget'] as const).map((name) => (
+        {(['mods', 'dependencies', 'summary', 'bundles', 'history', 'retarget'] as const).map((name) => (
           <button
             key={name}
             data-testid={`tab-${name}`}
@@ -296,6 +299,7 @@ export default function PackDetail() {
                     {mod.title}
                   </button>
                   {mod.required_by && <Badge tone="violet">needed by {titleOf(mod.required_by)}</Badge>}
+                  {mod.file_name.endsWith('.disabled') && <Badge testId={`off-${mod.slug}`}>switched off</Badge>}
                 </div>
                 <div className="mt-0.5 truncate font-mono text-xs text-zinc-500">
                   {mod.version_number} · {mod.file_name} · {(mod.size / 1e6).toFixed(1)} MB
@@ -312,6 +316,7 @@ export default function PackDetail() {
           ))}
         </Card>
       )}
+      {tab === 'dependencies' && <PackDependencies packId={id} revision={number} editable={isLatest} onChanged={refresh} />}
       {tab === 'summary' && <PackSummaryView packId={id} revision={number} openMod={openMod} />}
       {tab === 'bundles' && <PackBundles packId={id} lockfile={lockfile} editable={isLatest} onChanged={refresh} />}
       {tab === 'history' && <History packId={id} revisions={pack.data.revisions} latest={latest} onView={setViewing} onChanged={refresh} />}

@@ -1,7 +1,8 @@
 // realistic api answers for stories, shaped exactly like the rust server's json
 // (typed against api.ts, so a change to the api breaks the stories at compile time)
 
-import type { DescribedServer, Diagnosis, Pack, PackMod, ProjectPage, Revision, ServerSettings, Targets, TestedOption, Verification } from '../api'
+import type {
+  DependencyGraph, DescribedServer, Diagnosis, Pack, PackMod, ProjectPage, Revision, ServerSettings, Targets, TestedOption, Verification } from '../api'
 
 export const targets: Targets = {
   releases: ['1.21.4', '1.21.1', '1.20.4', '1.20.1', '1.16.5', '1.12.2'],
@@ -231,3 +232,30 @@ export const agedServer: DescribedServer = {
 }
 
 export const agedServerSeen: DescribedServer = { ...agedServer, diagnoses: [{ ...necronomiconWarning, seen: true }] }
+
+/** aged after the fix: levelz needed by a live addon, jobsaddon switched off */
+export const agedMods: PackMod[] = [
+  { ...mod('jobsaddon', 'JobsAddon'), file_name: 'jobsaddon-1.1.6.jar.disabled' },
+  mod('levelz', 'LevelZ'),
+  mod('levelz-addon', 'LevelZ Addon'),
+  mod('sodium', 'Sodium'),
+]
+
+export const agedRevision: Revision = {
+  pack_id: 'a1',
+  number: 14,
+  message: 'Fade: remove Camera Overhaul and First-person Model',
+  created_at: '2026-12-05T08:50:00Z',
+  lockfile: { game_version: '1.20.1', loader: 'fabric', loader_version: '0.19.5', mods: agedMods },
+  verification: null,
+}
+
+export const agedGraph: DependencyGraph = {
+  titles: { 'id-jobsaddon': 'JobsAddon', 'id-levelz': 'LevelZ', 'id-levelz-addon': 'LevelZ Addon', 'id-sodium': 'Sodium' },
+  mods: [
+    { project_id: 'id-jobsaddon', title: 'JobsAddon', switched_off: true, needs: ['id-levelz'], needed_by: [], dependents: [], exclusive_dependencies: [] },
+    { project_id: 'id-levelz', title: 'LevelZ', switched_off: false, needs: [], needed_by: ['id-levelz-addon'], dependents: ['id-levelz-addon'], exclusive_dependencies: [] },
+    { project_id: 'id-levelz-addon', title: 'LevelZ Addon', switched_off: false, needs: ['id-levelz'], needed_by: [], dependents: [], exclusive_dependencies: [] },
+    { project_id: 'id-sodium', title: 'Sodium', switched_off: false, needs: [], needed_by: [], dependents: [], exclusive_dependencies: [] },
+  ],
+}

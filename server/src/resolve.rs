@@ -7,6 +7,8 @@
 //!   - otherwise the newest release wins (then beta, then alpha)
 //!   - required dependencies are followed recursively and recorded with the
 //!     project that needed them; optional and embedded ones are not installed
+//!   - a mod the pack ships switched off (`.jar.disabled`) is never loaded by
+//!     the game, so its dependencies are not followed
 //!   - a declared `incompatible` dependency on something in the pack is a
 //!     conflict, reported, never silently dropped
 
@@ -96,13 +98,15 @@ fn pack_mod(project: &Project, version: &Version, required_by: Option<String>) -
 }
 
 /// resolve `chosen` project ids for a target. `pins` maps project id to a
-/// version id to keep when it still fits (usually the previous lockfile).
+/// version id to keep when it still fits (usually the previous lockfile);
+/// `switched_off` names projects the pack ships disabled.
 pub async fn resolve<S: Source>(
     source: &S,
     game_version: &str,
     loader: Loader,
     chosen: &[String],
     pins: &HashMap<String, String>,
+    switched_off: &HashSet<String>,
 ) -> AppResult<Resolution> {
     let loader_name = loader.modrinth_name();
     let mut resolved: BTreeMap<String, (PackMod, Version)> = BTreeMap::new();
@@ -150,7 +154,8 @@ pub async fn resolve<S: Source>(
             });
             continue;
         };
-        for dependency in version.dependencies.iter().filter(|d| d.dependency_type == "required") {
+        let loaded = !switched_off.contains(&project.id);
+        for dependency in version.dependencies.iter().filter(|d| loaded && d.dependency_type == "required") {
             if let Some(dependency_project) = &dependency.project_id {
                 queue.push_back((dependency_project.clone(), Some(project.id.clone()), dependency.version_id.clone()));
             }

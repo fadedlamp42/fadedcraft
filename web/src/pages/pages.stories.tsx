@@ -5,7 +5,7 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import preview from '../../.storybook/preview'
 import ModDrawer from '../components/ModDrawer'
-import { agedServer, agedServerSeen, brokenRevision, clientFailedRevision, clientJoinedRevision, crashedServer, missingTexturesRevision, onlineServer, pack, projectPage, settings, targets, verifiedPack } from '../storybook/fixtures'
+import { agedGraph, agedRevision, agedServer, agedServerSeen, brokenRevision, clientFailedRevision, clientJoinedRevision, crashedServer, missingTexturesRevision, onlineServer, pack, projectPage, settings, targets, verifiedPack } from '../storybook/fixtures'
 import { requests } from '../storybook/mockApi'
 import Home from './Home'
 import PackDetail from './PackDetail'
@@ -125,6 +125,59 @@ export const ClientJoinsWithMissingTextures = meta.story({
     await expect(canvas.getByTestId('missing-textures')).toHaveTextContent('aged (5)')
     await expect(canvas.getByTestId('missing-models')).toHaveTextContent('smallships (1)')
     await expect(canvas.getAllByTestId('client-badge')[0]).toHaveTextContent('5 missing textures')
+  },
+})
+
+const agedPack = { ...verifiedPack, id: 'a1', name: 'Aged', latest_revision: 14, latest: { number: 14, message: agedRevision.message, created_at: agedRevision.created_at, game_version: '1.20.1', loader: 'fabric' as const, mod_count: 4, verification: null } }
+
+export const DependenciesTabRemovesWhatNeedsIt = meta.story({
+  parameters: {
+    route: { path: '/packs/:id', entry: '/packs/a1' },
+    api: {
+      ...everything,
+      '/api/packs/a1/revisions/14/dependencies': agedGraph,
+      '/api/packs/a1/revisions/14': agedRevision,
+      'POST /api/packs/a1/revisions': { committed: true, revision: 15, proposal: { message: 'remove LevelZ, LevelZ Addon', kept: [] } },
+      '/api/packs/a1': { pack: agedPack, revisions: [agedPack.latest] },
+    },
+  },
+  render: () => <PackDetail />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    // the mods list says jobsaddon is off
+    await expect(await canvas.findByTestId('off-jobsaddon')).toHaveTextContent('switched off')
+    await userEvent.click(canvas.getByTestId('tab-dependencies'))
+    const levelz = await canvas.findByTestId('dependency-id-levelz')
+    await expect(levelz).toHaveTextContent('needed by LevelZ Addon')
+    // a switched-off mod is shown, and marked as not counting
+    await expect(canvas.getByTestId('dependency-id-jobsaddon')).toHaveTextContent('what it needs does not count')
+    await userEvent.click(canvas.getByTestId('remove-with-dependents-id-levelz'))
+    const confirm = await canvas.findByTestId('removal-confirm')
+    await expect(confirm).toHaveTextContent('Remove LevelZ and what needs it?')
+    await expect(confirm).toHaveTextContent('LevelZ Addon')
+    await userEvent.click(canvas.getByTestId('confirm-removal'))
+    await waitFor(() => expect(requests.some((request) => request.method === 'POST' && request.path === '/api/packs/a1/revisions')).toBe(true))
+    const posted = requests.find((request) => request.method === 'POST' && request.path === '/api/packs/a1/revisions')
+    await expect(posted?.body).toEqual({ remove: ['id-levelz'], remove_dependents: true, remove_exclusive_dependencies: false })
+  },
+})
+
+export const RemovalThatCannotHappenSaysWhy = meta.story({
+  parameters: {
+    route: { path: '/packs/:id', entry: '/packs/a1' },
+    api: {
+      ...everything,
+      '/api/packs/a1/revisions/14': agedRevision,
+      'POST /api/packs/a1/revisions': { committed: false, reason: 'LevelZ stays: LevelZ Addon needs it', proposal: { message: 'no changes', kept: [] } },
+      '/api/packs/a1': { pack: agedPack, revisions: [agedPack.latest] },
+    },
+  },
+  render: () => <PackDetail />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByTestId('remove-levelz'))
+    // the toast names the mod that needs it, never a bare "Nothing removed"
+    await expect(await within(document.body).findByText(/LevelZ stays: LevelZ Addon needs it/)).toBeInTheDocument()
   },
 })
 

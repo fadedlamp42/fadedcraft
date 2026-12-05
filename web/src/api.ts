@@ -196,6 +196,34 @@ export interface Proposal {
   resolution: { mods: PackMod[]; unavailable: Unavailable[]; conflicts: Conflict[] }
   diff: Diff
   message: string
+  /** removals that did not take because another mod needs them */
+  kept: Kept[]
+}
+
+export interface Kept {
+  project_id: string
+  title: string
+  required_by: string | null
+  required_by_title: string | null
+}
+
+/** one mod's place in a revision's dependency graph, read from its build on Modrinth */
+export interface DependencyNode {
+  project_id: string
+  title: string
+  /** shipped as .jar.disabled: the game never loads it, so what it needs does not count */
+  switched_off: boolean
+  needs: string[]
+  needed_by: string[]
+  /** what "remove with what needs it" also removes */
+  dependents: string[]
+  /** what "remove with its dependencies" also removes */
+  exclusive_dependencies: string[]
+}
+
+export interface DependencyGraph {
+  mods: DependencyNode[]
+  titles: Record<string, string>
 }
 
 export interface Edit {
@@ -208,6 +236,10 @@ export interface Edit {
   pin?: Record<string, string>
   message?: string
   allow_partial?: boolean
+  /** also remove every mod that needs a removed one */
+  remove_dependents?: boolean
+  /** also remove what only the removed mods needed */
+  remove_exclusive_dependencies?: boolean
 }
 
 export interface Server {
@@ -414,6 +446,7 @@ export const api = {
   packs: () => request<Pack[]>('/api/packs'),
   pack: (id: string) => request<{ pack: Pack; revisions: RevisionSummary[] }>(`/api/packs/${id}`),
   revision: (id: string, number: number) => request<Revision>(`/api/packs/${id}/revisions/${number}`),
+  dependencies: (id: string, number: number) => request<DependencyGraph>(`/api/packs/${id}/revisions/${number}/dependencies`),
   createPack: (body: { name: string; description?: string; game_version: string; loader: Loader; mods?: string[]; allow_partial?: boolean }) =>
     post<{ created: boolean; id?: string; revision?: number; proposal: Proposal }>('/api/packs', body),
   importPack: (project: string) =>

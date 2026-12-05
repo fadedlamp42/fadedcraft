@@ -39,6 +39,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/packs/{id}/revisions/{number}/mrpack", get(download_mrpack))
         .route("/api/packs/{id}/revisions/{number}/verify", post(start_verification))
         .route("/api/packs/{id}/revisions/{number}/fix", post(fix_revision))
+        .route("/api/packs/{id}/revisions/{number}/dependencies", get(crate::dependencies::dependencies))
         .route("/api/packs/{id}/diff", get(get_diff))
         .route("/api/packs/{id}/fork", post(fork))
         .route("/api/packs/{id}/overrides", post(crate::overrides::add_files).layer(DefaultBodyLimit::max(MRPACK_UPLOAD_LIMIT)))
@@ -202,7 +203,8 @@ pub(crate) async fn proposal_for(state: &AppState, id: &str, edit: &Edit) -> App
         ),
         None => None,
     };
-    propose(&state.modrinth, &state.http, Some(&latest.lockfile), edit, restore).await
+    let edit = crate::dependencies::expand_removals(state, &latest.lockfile, edit).await?;
+    propose(&state.modrinth, &state.http, Some(&latest.lockfile), &edit, restore).await
 }
 
 /// a version or loader change must land on a combination that exists
@@ -227,7 +229,12 @@ async fn commit(State(state): State<AppState>, Path(id): Path<String>, Json(edit
         return Ok(Json(json!({ "committed": false, "proposal": proposal })));
     }
     if proposal.diff.is_empty() {
-        return Ok(Json(json!({ "committed": false, "reason": "nothing changed", "proposal": proposal })));
+        // say why a removal did not take instead of a bare "nothing changed"
+        let reason = match proposal.kept.is_empty() {
+            true => "nothing changed".to_string(),
+            false => proposal.kept.iter().map(|kept| kept.sentence()).collect::<Vec<_>>().join("; "),
+        };
+        return Ok(Json(json!({ "committed": false, "reason": reason, "proposal": proposal })));
     }
     let number = state.database.append_revision(&id, &proposal.message, &proposal.lockfile)?;
     Ok(Json(json!({ "committed": true, "revision": number, "proposal": proposal })))

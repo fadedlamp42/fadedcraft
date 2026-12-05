@@ -1,7 +1,7 @@
 //! turning an edit ("add sodium", "move to 1.21.4", "restore r2") into the
 //! next revision's lockfile, and describing how two lockfiles differ.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -33,6 +33,12 @@ pub struct Edit {
     /// write the revision even when some mods are unavailable (they are left out)
     #[serde(default)]
     pub allow_partial: bool,
+    /// also remove every mod that needs a removed one (`dependencies::expand_removals`)
+    #[serde(default)]
+    pub remove_dependents: bool,
+    /// also remove what only the removed mods needed
+    #[serde(default)]
+    pub remove_exclusive_dependencies: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -120,6 +126,51 @@ pub struct Proposal {
     pub resolution: Resolution,
     pub diff: Diff,
     pub message: String,
+    /// mods the edit removed that came back because another mod needs them
+    pub kept: Vec<Kept>,
+}
+
+/// a removal that could not happen, and why
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Kept {
+    pub project_id: String,
+    pub title: String,
+    /// the mod that requires it
+    pub required_by: Option<String>,
+    pub required_by_title: Option<String>,
+}
+
+impl Kept {
+    /// "LevelZ stays: JobsAddon needs it"
+    pub fn sentence(&self) -> String {
+        match &self.required_by_title {
+            Some(needer) => format!("{} stays: {needer} needs it", self.title),
+            None => format!("{} stays", self.title),
+        }
+    }
+}
+
+/// removed mods still in the new lockfile, each with the mod that pulled it back
+pub fn kept_removals(removed: &[String], lockfile: &Lockfile) -> Vec<Kept> {
+    lockfile
+        .mods
+        .iter()
+        .filter(|entry| removed.contains(&entry.project_id))
+        .map(|entry| {
+            let needer = entry.required_by.as_ref().and_then(|id| lockfile.mods.iter().find(|other| &other.project_id == id));
+            Kept {
+                project_id: entry.project_id.clone(),
+                title: entry.title.clone(),
+                required_by: entry.required_by.clone(),
+                required_by_title: needer.map(|needer| needer.title.clone()),
+            }
+        })
+        .collect()
+}
+
+/// project ids the pack ships switched off; the game never loads them, so their dependencies do not count
+pub fn switched_off(lockfile: &Lockfile) -> HashSet<String> {
+    lockfile.mods.iter().filter(|entry| entry.file_name.ends_with(".disabled")).map(|entry| entry.project_id.clone()).collect()
 }
 
 /// on an unchanged target, nothing the previous revision already shipped
@@ -164,10 +215,15 @@ fn keep_pinned_files_modrinth_cannot_relist(before: &Lockfile, removed: &[String
 /// client/server sides (Aged: 102 mods changed side and 28 vanished from the
 /// client when PartyAddon was removed) and file names, including a jar its
 /// author had switched off as `.jar.disabled`, which came back on.
+///
+/// "who needs it" (`required_by`) is the one field taken from the fresh
+/// resolution: it describes this revision's dependency graph, and keeping the
+/// old value hid why a removed mod came back (Aged's LevelZ, 12-05).
 fn keep_unchanged_entries(before: &Lockfile, resolution: &mut Resolution) {
     for entry in resolution.mods.iter_mut() {
         if let Some(previous) = before.mods.iter().find(|old| old.project_id == entry.project_id && old.version_id == entry.version_id) {
-            *entry = previous.clone();
+            let required_by = entry.required_by.take();
+            *entry = PackMod { required_by, ..previous.clone() };
         }
     }
 }
@@ -186,7 +242,7 @@ pub async fn propose<S: Source>(
         let diff = diff(&before, &restored);
         let message = edit.message.clone().unwrap_or_else(|| format!("restore r{}", edit.restore_from.unwrap_or(0)));
         let resolution = Resolution { mods: restored.mods.clone(), unavailable: vec![], conflicts: vec![] };
-        return Ok(Proposal { lockfile: restored, resolution, diff, message });
+        return Ok(Proposal { lockfile: restored, resolution, diff, message, kept: vec![] });
     }
     let game_version = edit.game_version.clone().unwrap_or_else(|| before.game_version.clone());
     let loader = edit.loader.unwrap_or(before.loader);
@@ -209,7 +265,7 @@ pub async fn propose<S: Source>(
     for project_id in &edit.unpin {
         pins.remove(project_id);
     }
-    let mut resolution = resolve(source, &game_version, loader, &chosen, &pins).await?;
+    let mut resolution = resolve(source, &game_version, loader, &chosen, &pins, &switched_off(&before)).await?;
     let same_target = before.game_version == game_version && before.loader == loader;
     if same_target && !edit.update_all {
         keep_pinned_files_modrinth_cannot_relist(&before, &edit.remove, &mut resolution);
@@ -226,7 +282,8 @@ pub async fn propose<S: Source>(
     let lockfile = Lockfile { game_version, loader, loader_version, mods: resolution.mods.clone(), extra_files: before.extra_files.clone() };
     let diff = diff(&before, &lockfile);
     let message = edit.message.clone().filter(|m| !m.trim().is_empty()).unwrap_or_else(|| diff.summary());
-    Ok(Proposal { lockfile, resolution, diff, message })
+    let kept = kept_removals(&edit.remove, &lockfile);
+    Ok(Proposal { lockfile, resolution, diff, message, kept })
 }
 
 #[cfg(test)]
@@ -298,7 +355,35 @@ mod pinned_file_tests {
         let mut resolution = Resolution { mods: vec![rebuilt, pinned("sodium")], unavailable: vec![], conflicts: vec![] };
         keep_unchanged_entries(&before, &mut resolution);
         assert_eq!(resolution.mods[0], chosen);
+        // except who needs it, which describes this revision
+        let mut needed = pinned("jobs");
+        needed.required_by = Some("id-levelz-addon".into());
+        let mut fresh = Resolution { mods: vec![needed], unavailable: vec![], conflicts: vec![] };
+        keep_unchanged_entries(&before, &mut fresh);
+        assert_eq!(fresh.mods[0].file_name, "jobs.jar.disabled");
+        assert_eq!(fresh.mods[0].required_by.as_deref(), Some("id-levelz-addon"));
         // a mod whose version really changed takes the new entry
         assert_eq!(resolution.mods[1].version_id, "v-sodium");
+    }
+
+    #[test]
+    fn a_removal_that_came_back_says_who_needs_it() {
+        let mut levelz = pinned("levelz");
+        levelz.title = "LevelZ".into();
+        levelz.required_by = Some("id-jobs".into());
+        let mut jobs = pinned("jobs");
+        jobs.title = "JobsAddon".into();
+        let lockfile = Lockfile { game_version: "1.20.1".into(), loader: Loader::Fabric, loader_version: None, mods: vec![jobs, levelz, pinned("sodium")], extra_files: vec![] };
+        let kept = kept_removals(&["id-levelz".to_string(), "id-gone".to_string()], &lockfile);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].sentence(), "LevelZ stays: JobsAddon needs it");
+    }
+
+    #[test]
+    fn switched_off_mods_are_read_from_their_file_names() {
+        let mut jobs = pinned("jobs");
+        jobs.file_name = "jobsaddon-1.1.6.jar.disabled".into();
+        let lockfile = Lockfile { game_version: "1.20.1".into(), loader: Loader::Fabric, loader_version: None, mods: vec![jobs, pinned("sodium")], extra_files: vec![] };
+        assert_eq!(switched_off(&lockfile), ["id-jobs".to_string()].into());
     }
 }

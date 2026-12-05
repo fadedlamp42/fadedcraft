@@ -266,6 +266,17 @@ impl Modrinth {
         Ok(projects)
     }
 
+    /// versions by id, 100 per request (a version never changes, so the cache is safe)
+    pub async fn versions(&self, ids: &[String]) -> AppResult<Vec<Version>> {
+        let mut versions = Vec::new();
+        for chunk in ids.chunks(100) {
+            let parameters = [("ids", serde_json::to_string(chunk).expect("serializes"))];
+            let batch: Vec<Version> = self.get(&format!("/versions?{}", encode_query(&parameters))).await?;
+            versions.extend(batch);
+        }
+        Ok(versions)
+    }
+
     pub async fn download(&self, url: &str) -> AppResult<Vec<u8>> {
         let response = self.http.get(url).send().await?;
         if !response.status().is_success() {

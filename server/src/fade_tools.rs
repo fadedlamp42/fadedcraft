@@ -59,7 +59,11 @@ fn base_definitions() -> Value {
             json!({ "pack_id": id("pack id"), "add": ids("projects to add"), "remove": ids("project ids to remove"),
                 "game_version": id("optional: change the pack to this Minecraft version"), "loader": id("optional: change the loader (fabric, neoforge, forge, quilt)"),
                 "update_all": { "type": "boolean", "description": "move every mod to its newest build that fits" },
+                "remove_dependents": { "type": "boolean", "description": "also remove every mod that needs a removed one (a mod another mod requires cannot leave alone)" },
+                "remove_exclusive_dependencies": { "type": "boolean", "description": "also remove the libraries only the removed mods needed" },
                 "reason": id("one short sentence the person will read") }), &["pack_id", "reason"]),
+        tool("get_dependencies", "What one mod in a pack needs and what needs it (read from each build on Modrinth, which the pack list does not show). Call it before removing a mod, and whenever a removal did not take.",
+            json!({ "pack_id": id("pack id"), "project_id": id("the mod's modrinth project id from get_pack") }), &["pack_id", "project_id"]),
         tool("list_bundles", "Every bundle (reusable set of mods): name, its mods, and which packs use it.", json!({}), &[]),
         tool("propose_bundle_change", "Propose a new bundle (leave bundle_id empty and give a name) or changes to an existing one (add/remove mods, rename). Nothing changes until the person taps Apply.",
             json!({ "bundle_id": id("existing bundle id from list_bundles, or empty for a new bundle"), "name": id("name for a new bundle, or a new name"), "description": id("optional one line"),
@@ -99,7 +103,17 @@ struct PackChangeArgs {
     loader: Option<crate::model::Loader>,
     #[serde(default)]
     update_all: bool,
+    #[serde(default)]
+    remove_dependents: bool,
+    #[serde(default)]
+    remove_exclusive_dependencies: bool,
     reason: String,
+}
+
+#[derive(Deserialize)]
+struct DependencyArgs {
+    pack_id: String,
+    project_id: String,
 }
 
 #[derive(Deserialize)]
@@ -175,6 +189,10 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
     }
     let result = match name {
         "list_packs" => list_packs(state),
+        "get_dependencies" => match parse::<DependencyArgs>(arguments) {
+            Ok(args) => get_dependencies(state, &args).await,
+            Err(outcome) => Err(outcome),
+        },
         "get_pack" => match parse::<PackArgs>(arguments) {
             Ok(args) => get_pack(state, &args.pack_id),
             Err(outcome) => Err(outcome),
@@ -264,6 +282,28 @@ async fn search_mods(state: &AppState, args: SearchArgs) -> Result<Outcome, Outc
         .collect::<Vec<_>>())))
 }
 
+/// one mod's place in the dependency graph, with titles, for deciding a removal
+async fn get_dependencies(state: &AppState, args: &DependencyArgs) -> Result<Outcome, Outcome> {
+    let revision = state.database.latest_revision(&args.pack_id).ok().flatten().ok_or_else(|| refused(format!("no pack {}", args.pack_id)))?;
+    let lockfile = &revision.lockfile;
+    if !lockfile.mods.iter().any(|entry| entry.project_id == args.project_id) {
+        return Err(refused(format!("{} is not in this pack; use the ids from get_pack", args.project_id)));
+    }
+    let graph = crate::dependencies::graph(state, lockfile).await.map_err(|error| refused(error.to_string()))?;
+    let title = |id: &String| lockfile.mods.iter().find(|entry| &entry.project_id == id).map(|entry| format!("{} ({id})", entry.title)).unwrap_or_else(|| id.clone());
+    let titles = |ids: Vec<String>| ids.iter().map(title).collect::<Vec<_>>();
+    let one: std::collections::BTreeSet<String> = [args.project_id.clone()].into();
+    Ok(said(json!({
+        "mod": title(&args.project_id),
+        "switched_off": graph.off.contains(&args.project_id),
+        "needs": titles(graph.needs.get(&args.project_id).map(|set| set.iter().cloned().collect()).unwrap_or_default()),
+        "needed_by": titles(graph.needed_by(&args.project_id)),
+        "removing_with_remove_dependents_also_removes": titles(graph.dependents(&args.project_id).into_iter().collect()),
+        "removing_with_remove_exclusive_dependencies_also_removes": titles(graph.exclusive_dependencies(&one).into_iter().collect()),
+        "note": "a switched-off mod (.jar.disabled) is never loaded, so what it needs does not count",
+    })))
+}
+
 async fn propose_pack_change(state: &AppState, args: PackChangeArgs) -> Result<Outcome, Outcome> {
     let retarget = args.game_version.is_some() || args.loader.is_some();
     if args.add.is_empty() && args.remove.is_empty() && !retarget && !args.update_all {
@@ -283,6 +323,8 @@ async fn propose_pack_change(state: &AppState, args: PackChangeArgs) -> Result<O
         game_version: args.game_version.clone(),
         loader: args.loader,
         update_all: args.update_all,
+        remove_dependents: args.remove_dependents,
+        remove_exclusive_dependencies: args.remove_exclusive_dependencies,
         message: Some(format!("Fade: {}", args.reason.chars().take(120).collect::<String>())),
         ..Default::default()
     };
@@ -306,17 +348,24 @@ async fn propose_pack_change(state: &AppState, args: PackChangeArgs) -> Result<O
     if !problems.is_empty() {
         return Err(refused(problems.join("; ")));
     }
+    let kept: Vec<String> = proposal.kept.iter().map(|kept| kept.sentence()).collect();
     if proposal.diff.is_empty() {
+        if !kept.is_empty() {
+            return Err(refused(format!("nothing would change: {}. Propose it again with remove_dependents to take the mods that need it out too, after telling the person which ones.", kept.join("; "))));
+        }
         return Err(refused("that changes nothing; the pack already looks like that"));
     }
     let card = json!({
         "kind": "pack_change", "pack_id": args.pack_id, "reason": args.reason,
-        "edit": { "add": edit.add, "remove": edit.remove, "message": edit.message, "game_version": edit.game_version, "loader": edit.loader, "update_all": edit.update_all, "allow_partial": edit.allow_partial },
+        "edit": { "add": edit.add, "remove": edit.remove, "message": edit.message, "game_version": edit.game_version, "loader": edit.loader, "update_all": edit.update_all, "allow_partial": edit.allow_partial,
+                  "remove_dependents": edit.remove_dependents, "remove_exclusive_dependencies": edit.remove_exclusive_dependencies },
         "retarget": proposal.diff.target_changed, "updated": proposal.diff.changed.len(), "left_out": left_out,
         "added": proposal.diff.added.iter().map(|m| m.title.clone()).collect::<Vec<_>>(),
         "removed": proposal.diff.removed.iter().map(|m| m.title.clone()).collect::<Vec<_>>(),
+        "kept": kept,
     });
-    Ok(Outcome { for_model: json!({ "proposed": proposal.diff.summary(), "waiting_for": "the person to tap Apply" }).to_string(), card: Some(card) })
+    // kept removals are told to Fade too, so he never quietly drops a mod and guesses
+    Ok(Outcome { for_model: json!({ "proposed": proposal.diff.summary(), "not_removed": kept, "waiting_for": "the person to tap Apply" }).to_string(), card: Some(card) })
 }
 
 fn list_bundles(state: &AppState) -> Result<Outcome, Outcome> {

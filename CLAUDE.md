@@ -144,6 +144,10 @@ A pack's override files (configs, scripts, menu art: the `overrides/` of an .mrp
 
 `diagnosis_review.rs` is the async pass over a server page's diagnoses: warnings get a key (id plus their evidence without timestamps, so it survives restarts and a different skipped patch shows again) that `PUT`/`DELETE /api/packs/{id}/seen-warnings/{key}` marks as seen, folded away on the page; and an "Update X" fix is dropped, with a sentence saying why, when X already runs the build an update would pick (newest release, else newest anything, for the pack's version and loader).
 
+## dependencies
+
+`dependencies.rs` builds a revision's dependency graph from each pinned build's own `required` dependencies on Modrinth (`Modrinth::versions`), not from the lockfile's `required_by` marks: an .mrpack import marks every mod as chosen, since the file does not say which mods are dependencies. A mod the pack ships switched off (`.jar.disabled`, `changes::switched_off`) is never loaded, so the resolver does not follow its dependencies and the graph does not count them (Aged's LevelZ could not be removed because the disabled JobsAddon required it). `GET /api/packs/{id}/revisions/{n}/dependencies` feeds the pack page's Dependencies tab; `Edit::remove_dependents` / `remove_exclusive_dependencies` widen a removal before it is resolved (`expand_removals`), for the tab's two remove actions and Fade's `propose_pack_change`. A removed mod that the resolution puts back is reported in `Proposal::kept` ("LevelZ stays: JobsAddon needs it"), never as a bare "nothing changed"; `keep_unchanged_entries` keeps an entry's sides and file name but takes `required_by` from the fresh resolution so that reason survives.
+
 ## bundles and summaries
 
 `bundles.rs`: reusable sets of modrinth projects (never files). Using one is an ordinary commit of its mods; `pack_bundles` remembers it afterwards, with the mods the pack leaves out, so the pack page can offer what a bundle gained since. `summary.rs` groups a revision's mods by topic from modrinth categories, and calls out mods whose summary mentions health, hunger, thirst or temperature as rule changers.
