@@ -77,7 +77,11 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
                 let args: ServerArgs = serde_json::from_str(arguments).map_err(|error| refused(format!("bad arguments: {error}")))?;
                 let server = server_of(&args.server_id)?;
                 let directory = state.hosting.data_directory(&server.id);
-                let lines = state.hosting.log_tail(&server.id, 4000).await;
+                // docker keeps the whole log since the container started; fadedcraft's own buffer starts over when it restarts
+                let lines = match crate::docker::recent_logs(&state.hosting.docker, &server.id, 20_000).await {
+                    Some(lines) => lines,
+                    None => state.hosting.log_tail(&server.id, 4000).await,
+                };
                 let found = stalls(&lines);
                 let running = state.hosting.is_running(&server.id).await;
                 let gc = if running { gc_of(state, &server.id).await } else { None };
@@ -105,7 +109,7 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
                         "world_on_spinning_disk": disk, "disk_stalled_percent_last_minute": pressure,
                         "settings": properties, "performance_mods_present": mods,
                         "findings": judged.findings, "suggested_changes": judged.suggestions,
-                        "note": "the log covers what fadedcraft has followed since it last started; suggested changes need a restart, best when nobody is on",
+                        "note": "stalls come from the last 20,000 log lines since the server last started; suggested changes need a restart, best when nobody is on",
                     })
                     .to_string(),
                     card: None,

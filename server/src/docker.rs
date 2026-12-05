@@ -310,3 +310,22 @@ pub async fn read_file(docker: &Docker, server_id: &str, path: &str) -> anyhow::
     }
     anyhow::bail!("{path} holds no file")
 }
+
+/// a container's newest `lines` log lines from docker itself (everything since the container
+/// started, whatever fadedcraft followed); None when the container does not exist
+pub async fn recent_logs(docker: &Docker, server_id: &str, lines: usize) -> Option<Vec<String>> {
+    let options = LogsOptions::<String> { follow: false, stdout: true, stderr: true, tail: lines.to_string(), ..Default::default() };
+    let mut stream = docker.logs(&container_name(server_id), Some(options));
+    let mut out = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        match chunk {
+            Ok(LogOutput::StdOut { message } | LogOutput::StdErr { message } | LogOutput::Console { message }) => {
+                out.extend(String::from_utf8_lossy(&message).lines().map(str::to_string));
+            }
+            Ok(_) => {}
+            Err(_) if out.is_empty() => return None,
+            Err(_) => break,
+        }
+    }
+    Some(out)
+}

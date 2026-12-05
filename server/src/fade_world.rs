@@ -147,11 +147,14 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
                 let args: LogArgs = serde_json::from_value(parse(arguments)).map_err(|error| refused(format!("bad arguments: {error}")))?;
                 let server = server_of(&args.server_id)?;
                 let wanted = args.lines.unwrap_or(120).clamp(1, 300);
-                let tail = state.hosting.log_tail(&server.id, 4000).await;
+                let tail = match crate::docker::recent_logs(&state.hosting.docker, &server.id, 20_000).await {
+                    Some(lines) => lines,
+                    None => state.hosting.log_tail(&server.id, 4000).await,
+                };
                 let needle = args.contains.as_deref().map(str::to_lowercase).filter(|needle| !needle.trim().is_empty());
                 let matching: Vec<String> = tail.into_iter().filter(|line| needle.as_ref().is_none_or(|needle| line.to_lowercase().contains(needle))).collect();
                 let shown: Vec<String> = matching[matching.len().saturating_sub(wanted)..].iter().map(|line| line.chars().take(300).collect()).collect();
-                Ok(said(json!({ "server": server.name, "matching_lines": matching.len(), "lines": shown, "note": "the newest 4,000 lines are searched (since fadedcraft last started following this server)" })))
+                Ok(said(json!({ "server": server.name, "matching_lines": matching.len(), "lines": shown, "note": "the newest 20,000 lines since the server last started are searched" })))
             }
             "inspect_world" => {
                 let args: ServerArgs = serde_json::from_value(parse(arguments)).map_err(|error| refused(format!("bad arguments: {error}")))?;
