@@ -19,7 +19,9 @@ import VersionPicker from '../components/VersionPicker'
 import { Badge, Button, Card, ClientBadge, LoaderBadge, ModIcon, SideBadges, VerificationBadge, useToast } from '../ui'
 import { ClientCheckPanel } from '../components/ClientCheckPanel'
 import PackDependencies from '../components/PackDependencies'
+import PackName from '../components/PackName'
 import { CopyButton } from '../components/CopyButton'
+import { useTitle } from '../title'
 
 function VerificationPanel({ revision, onFix, fixing }: { revision: Revision; onFix: (fix: Fix) => void; fixing: Fix | null }) {
   const verification = revision.verification
@@ -109,6 +111,8 @@ export default function PackDetail() {
   const pack = useQuery({ queryKey: ['pack', id], queryFn: () => api.pack(id), refetchInterval: 4000 })
   const latest = pack.data?.pack.latest_revision ?? 0
   const number = viewing ?? latest
+  // the revision on screen is part of the name: "Aged r16 - fadedcraft"
+  useTitle(pack.data && number > 0 ? `${pack.data.pack.name} r${number}` : null)
   const revision = useQuery({
     queryKey: ['revision', id, number, pack.data?.revisions.find((entry) => entry.number === number)?.verification?.status],
     queryFn: () => api.revision(id, number),
@@ -197,7 +201,7 @@ export default function PackDetail() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-3xl font-bold tracking-tight text-zinc-50">{pack.data.pack.name}</h1>
+            <PackName packId={id} name={pack.data.pack.name} />
             <select
               data-testid="revision-select"
               className="h-8 rounded-lg border border-ink-600 bg-ink-800 px-2 font-pixel text-xs text-zinc-200"

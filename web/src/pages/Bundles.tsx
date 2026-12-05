@@ -8,12 +8,14 @@ import { Link, useNavigate } from 'react-router-dom'
 import { bundlesApi } from '../bundlesApi'
 import Term from '../components/Term'
 import { Badge, Button, Card, Empty, ModIcon, inputClass, useToast } from '../ui'
+import { useTitle } from '../title'
 
 export default function Bundles() {
   const navigate = useNavigate()
   const toast = useToast()
   const queryClient = useQueryClient()
   const bundles = useQuery({ queryKey: ['bundles'], queryFn: bundlesApi.list })
+  useTitle('Bundles')
   const [naming, setNaming] = useState(false)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')

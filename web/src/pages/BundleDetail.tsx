@@ -10,6 +10,7 @@ import { api } from '../api'
 import { bundlesApi, type Bundle } from '../bundlesApi'
 import { useOpenMod } from '../components/ModDrawer'
 import { Badge, Button, Card, ModIcon, inputClass, useToast } from '../ui'
+import { useTitle } from '../title'
 
 function AddMods({ bundle, onSave }: { bundle: Bundle; onSave: (projectIds: string[]) => void }) {
   const [query, setQuery] = useState('')
@@ -62,6 +63,7 @@ export default function BundleDetail() {
   const openMod = useOpenMod()
   const queryClient = useQueryClient()
   const bundle = useQuery({ queryKey: ['bundle', id], queryFn: () => bundlesApi.get(id) })
+  useTitle(bundle.data?.name)
   const save = useMutation({
     mutationFn: ({ name, description, projectIds }: { name: string; description: string; projectIds: string[] }) => bundlesApi.update(id, name, description, projectIds),
     onSuccess: (next) => {

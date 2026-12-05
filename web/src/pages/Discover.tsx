@@ -9,6 +9,7 @@ import { api, formatCount, MOD_LOADERS, loaderLabel, type Loader, type SearchHit
 import { useOpenMod } from '../components/ModDrawer'
 import { useTargetPack } from '../target'
 import { Badge, Button, Card, LoaderBadge, ModIcon, SideBadges, inputClass, selectClass, useToast } from '../ui'
+import { useTitle } from '../title'
 
 const SORTS = [
   ['relevance', 'Relevance'],
@@ -41,6 +42,7 @@ export default function Discover() {
   const openMod = useOpenMod()
   const [target, setTarget] = useTargetPack()
   const debouncedQuery = useDebounced(query)
+  useTitle('Discover')
 
   const versions = useQuery({ queryKey: ['game-versions'], queryFn: api.gameVersions, staleTime: Infinity })
   const categories = useQuery({ queryKey: ['categories'], queryFn: api.categories, staleTime: Infinity })

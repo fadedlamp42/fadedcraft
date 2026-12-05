@@ -175,6 +175,14 @@ impl Database {
         })
     }
 
+    /// a pack's name and description; revisions keep their messages, and servers keep their own names
+    pub fn rename_pack(&self, id: &str, name: &str, description: Option<&str>) -> rusqlite::Result<usize> {
+        self.with(|c| match description {
+            Some(description) => c.execute("UPDATE packs SET name = ?2, description = ?3 WHERE id = ?1", params![id, name, description]),
+            None => c.execute("UPDATE packs SET name = ?2 WHERE id = ?1", params![id, name]),
+        })
+    }
+
     pub fn get_pack(&self, id: &str) -> rusqlite::Result<Option<Pack>> {
         Ok(self.list_packs()?.into_iter().find(|pack| pack.id == id))
     }
@@ -284,5 +292,18 @@ mod tests {
         database.append_revision("p", "first", &lockfile("1.20.1")).unwrap();
         database.delete_pack("p").unwrap();
         assert!(database.revisions("p").unwrap().is_empty());
+    }
+
+    #[test]
+    fn renaming_a_pack_keeps_its_revisions_and_description_unless_given() {
+        let database = Database::in_memory();
+        database.create_pack("p", "Aged 1.0.0_broken", "her export").unwrap();
+        database.append_revision("p", "import", &lockfile("1.20.1")).unwrap();
+        assert_eq!(database.rename_pack("p", "Aged", None).unwrap(), 1);
+        let pack = database.get_pack("p").unwrap().unwrap();
+        assert_eq!((pack.name.as_str(), pack.description.as_str(), pack.latest_revision), ("Aged", "her export", 1));
+        database.rename_pack("p", "Aged", Some("our copy")).unwrap();
+        assert_eq!(database.get_pack("p").unwrap().unwrap().description, "our copy");
+        assert_eq!(database.rename_pack("missing", "x", None).unwrap(), 0);
     }
 }

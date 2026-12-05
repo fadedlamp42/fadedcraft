@@ -31,7 +31,9 @@ pub fn index(pack: &Pack, revision: i64, lockfile: &Lockfile) -> Value {
         "formatVersion": 1,
         "game": "minecraft",
         "versionId": format!("r{revision}"),
-        "name": pack.name,
+        // the name a launcher shows for the imported profile; with the revision in it,
+        // r6 and r7 of the same pack can never be mistaken for each other in the Modrinth app
+        "name": format!("{} r{revision}", pack.name),
         "summary": pack.description,
         "files": files,
         "dependencies": dependencies,
@@ -108,6 +110,7 @@ mod tests {
         let (pack, lockfile) = sample();
         let value = index(&pack, 2, &lockfile);
         assert_eq!(value["versionId"], "r2");
+        assert_eq!(value["name"], "Cozy Pack! r2", "the launcher profile name says which revision it is");
         assert_eq!(value["dependencies"]["fabric-loader"], "0.16.9");
         assert_eq!(value["files"][0]["env"]["server"], "unsupported");
         assert_eq!(value["files"][0]["path"], "mods/sodium.jar");

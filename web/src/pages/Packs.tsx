@@ -10,6 +10,7 @@ import TargetPicker from '../components/TargetPicker'
 import Term from '../components/Term'
 import { Button, Card, Empty, LoaderBadge, VerificationBadge, inputClass, useToast } from '../ui'
 import { useTargetPack } from '../target'
+import { useTitle } from '../title'
 
 function NewPack({ onDone }: { onDone: () => void }) {
   const navigate = useNavigate()
@@ -69,6 +70,7 @@ function NewPack({ onDone }: { onDone: () => void }) {
 
 export default function Packs() {
   const packs = useQuery({ queryKey: ['packs'], queryFn: api.packs, refetchInterval: 5000 })
+  useTitle('Packs')
   const [creating, setCreating] = useState(false)
   return (
     <MrpackDropZone>

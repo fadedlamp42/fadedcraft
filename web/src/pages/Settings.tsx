@@ -6,6 +6,7 @@ import { clsx } from 'clsx'
 import { fadeApi } from '../fadeApi'
 import FadeGhost from '../components/fade/FadeGhost'
 import { Card } from '../ui'
+import { useTitle } from '../title'
 
 export default function Settings() {
   const queryClient = useQueryClient()
@@ -19,6 +20,7 @@ export default function Settings() {
     onSuccess: (next) => queryClient.setQueryData(['fade'], next),
   })
   const fade = status.data
+  useTitle('Settings')
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-bold tracking-tight text-zinc-50 md:text-3xl">Settings</h1>

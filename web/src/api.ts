@@ -462,6 +462,7 @@ export const api = {
       headers: { 'content-type': 'application/octet-stream' },
     }),
   deletePack: (id: string) => request<{ deleted: boolean }>(`/api/packs/${id}`, { method: 'DELETE' }),
+  renamePack: (id: string, name: string) => request<Pack>(`/api/packs/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
   preview: (id: string, edit: Edit) => post<Proposal>(`/api/packs/${id}/preview`, edit),
   commit: (id: string, edit: Edit) =>
     post<{ committed: boolean; revision?: number; reason?: string; proposal: Proposal }>(`/api/packs/${id}/revisions`, edit),

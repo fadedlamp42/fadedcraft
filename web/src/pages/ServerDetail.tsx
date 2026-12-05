@@ -20,6 +20,7 @@ import UpgradePanel from '../components/server/Upgrade'
 import Term from '../components/Term'
 import { Badge, Button, Card, LoaderBadge, PhaseBadge } from '../ui'
 import { CopyButton } from '../components/CopyButton'
+import { useTitle } from '../title'
 
 const STEPS: { phase: Phase; label: string }[] = [
   { phase: 'preparing', label: 'Container' },
@@ -36,6 +37,7 @@ export default function ServerDetail() {
   const queryClient = useQueryClient()
   const [tab, setTab] = useState<(typeof TABS)[number]>('overview')
   const described = useQuery({ queryKey: ['server', id], queryFn: () => api.server(id), refetchInterval: 2000 })
+  useTitle(described.data?.server.name)
   const remove = useMutation({
     mutationFn: () => api.deleteServer(id),
     onSuccess: () => {

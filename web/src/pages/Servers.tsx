@@ -9,6 +9,7 @@ import { presetSummary } from '../components/server/ServerPresets'
 import TargetPicker from '../components/TargetPicker'
 import { Badge, Button, Card, Empty, LoaderBadge, PhaseBadge, inputClass, selectClass, useToast } from '../ui'
 import { CopyButton } from '../components/CopyButton'
+import { useTitle } from '../title'
 
 function NewServer({ onDone }: { onDone: () => void }) {
   const navigate = useNavigate()
@@ -143,6 +144,7 @@ export function ServerCard({ entry }: { entry: DescribedServer }) {
 
 export default function Servers() {
   const servers = useQuery({ queryKey: ['servers'], queryFn: api.servers, refetchInterval: 3000 })
+  useTitle('Servers')
   const [creating, setCreating] = useState(false)
   return (
     <div className="flex flex-col gap-6">

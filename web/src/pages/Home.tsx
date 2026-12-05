@@ -9,6 +9,7 @@ import { api } from '../api'
 import Term from '../components/Term'
 import { GLOSSARY, glossaryOrder } from '../glossary'
 import { Card, PhaseBadge, VerificationBadge } from '../ui'
+import { useTitle } from '../title'
 
 function Step({ number, icon, title, to, children }: { number: number; icon: ReactNode; title: string; to: string; children: ReactNode }) {
   return (
@@ -27,6 +28,7 @@ function Step({ number, icon, title, to, children }: { number: number; icon: Rea
 }
 
 export default function Home() {
+  useTitle(null)
   const packs = useQuery({ queryKey: ['packs'], queryFn: api.packs })
   const servers = useQuery({ queryKey: ['servers'], queryFn: api.servers, refetchInterval: 5000 })
   const hosted = servers.data?.filter((entry) => !entry.server.ephemeral) ?? []

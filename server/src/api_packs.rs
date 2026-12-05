@@ -32,7 +32,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/packs", get(list_packs).post(create_pack))
         .route("/api/packs/import", post(import_pack))
         .route("/api/packs/import-file", post(import_file).layer(DefaultBodyLimit::max(MRPACK_UPLOAD_LIMIT)))
-        .route("/api/packs/{id}", get(get_pack).delete(delete_pack))
+        .route("/api/packs/{id}", get(get_pack).patch(rename_pack).delete(delete_pack))
         .route("/api/packs/{id}/preview", post(preview))
         .route("/api/packs/{id}/revisions", post(commit))
         .route("/api/packs/{id}/revisions/{number}", get(get_revision))
@@ -185,6 +185,26 @@ async fn get_pack(State(state): State<AppState>, Path(id): Path<String>) -> AppR
     let pack = state.database.get_pack(&id)?.ok_or_else(|| AppError::NotFound(format!("no pack {id}")))?;
     let revisions: Vec<_> = state.database.revisions(&id)?.iter().map(|revision| revision.summary()).collect();
     Ok(Json(json!({ "pack": pack, "revisions": revisions })))
+}
+
+#[derive(Deserialize)]
+struct RenameBody {
+    name: String,
+    description: Option<String>,
+}
+
+/// rename a pack (and optionally change its description); exports use the new name from now on
+async fn rename_pack(State(state): State<AppState>, Path(id): Path<String>, Json(body): Json<RenameBody>) -> AppResult<Json<Value>> {
+    let name = body.name.trim();
+    if name.is_empty() || name.chars().count() > 80 {
+        return Err(AppError::BadRequest("a pack name needs 1 to 80 characters".into()));
+    }
+    let description = body.description.as_deref().map(str::trim);
+    if state.database.rename_pack(&id, name, description)? == 0 {
+        return Err(AppError::NotFound(format!("no pack {id}")));
+    }
+    let pack = state.database.get_pack(&id)?.ok_or_else(|| AppError::NotFound(format!("no pack {id}")))?;
+    Ok(Json(serde_json::to_value(pack).expect("serializes")))
 }
 
 async fn delete_pack(State(state): State<AppState>, Path(id): Path<String>) -> AppResult<Json<Value>> {

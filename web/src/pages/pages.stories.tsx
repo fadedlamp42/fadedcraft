@@ -162,6 +162,33 @@ export const DependenciesTabRemovesWhatNeedsIt = meta.story({
   },
 })
 
+export const RenameAPack = meta.story({
+  parameters: {
+    route: { path: '/packs/:id', entry: '/packs/a1' },
+    api: {
+      ...everything,
+      '/api/packs/a1/revisions/14': agedRevision,
+      'PATCH /api/packs/a1': { ...agedPack, name: 'Aged (ours)' },
+      '/api/packs/a1': { pack: agedPack, revisions: [agedPack.latest] },
+    },
+  },
+  render: () => <PackDetail />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByTestId('pack-name')).toHaveTextContent('Aged')
+    // the tab says which pack and which revision
+    await waitFor(() => expect(document.title).toBe('Aged r14 - fadedcraft'))
+    await userEvent.click(canvas.getByTestId('rename-pack'))
+    const input = canvas.getByTestId('pack-name-input')
+    await userEvent.clear(input)
+    await userEvent.type(input, 'Aged (ours){Enter}')
+    await waitFor(() => expect(requests.some((request) => request.method === 'PATCH' && request.path === '/api/packs/a1')).toBe(true))
+    const sent = requests.find((request) => request.method === 'PATCH' && request.path === '/api/packs/a1')
+    await expect(sent?.body).toEqual({ name: 'Aged (ours)' })
+    await expect(await within(document.body).findByText('Renamed to Aged (ours)')).toBeInTheDocument()
+  },
+})
+
 export const RemovalThatCannotHappenSaysWhy = meta.story({
   parameters: {
     route: { path: '/packs/:id', entry: '/packs/a1' },
