@@ -43,6 +43,10 @@ pub struct Config {
     pub client_test_memory: String,
     /// headlessmc's state, the shared minecraft directory and downloaded files, kept between checks
     pub client_test_cache: PathBuf,
+    /// Exa api key for Fade's web search; None means the tool does not exist
+    pub exa_key: Option<String>,
+    /// the git checkout this binary was built from, which Fade may read (tracked files only)
+    pub source_directory: PathBuf,
 }
 
 impl Config {
@@ -82,6 +86,9 @@ impl Config {
             },
             client_test_memory: variable("FADEDCRAFT_CLIENT_TEST_MEMORY").unwrap_or_else(|| "12g".into()),
             client_test_cache: variable("FADEDCRAFT_CLIENT_TEST_CACHE").map(PathBuf::from).unwrap_or_else(|| home_directory().join(".fadedcraft/client-test")),
+            exa_key: variable("FADEDCRAFT_EXA_KEY").map(|key| key.trim().to_string()).filter(|key| !key.is_empty()),
+            // the service runs from the checkout (WorkingDirectory), so the current directory is the source by default
+            source_directory: variable("FADEDCRAFT_SOURCE").map(PathBuf::from).unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))),
             data_directory,
         }
     }

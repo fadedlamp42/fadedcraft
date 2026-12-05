@@ -13,6 +13,10 @@ export interface FadeStatus {
   model: string
   spent_today_usd: number
   daily_cap_usd: number
+  /** web search exists only when the machine has an Exa key; `enabled` is the key plus the switch */
+  web_search?: { configured: boolean; enabled: boolean }
+  /** he can read fadedcraft's own source (read-only) */
+  code_reading?: boolean
 }
 
 export type FadeCard =
@@ -54,6 +58,7 @@ export type FadeMessage =
 export const fadeApi = {
   status: () => request<FadeStatus>('/api/fade'),
   setEnabled: (enabled: boolean) => request<FadeStatus>('/api/fade', { method: 'PUT', body: JSON.stringify({ enabled }) }),
+  setWebSearch: (on: boolean) => request<FadeStatus>('/api/fade', { method: 'PUT', body: JSON.stringify({ web_search: on }) }),
   chat: (message: string, conversationId: string | null, page: string, screen: { target: string; label: string }[] = []) =>
     post<FadeTurn>('/api/fade/chat', { message, conversation_id: conversationId, page, screen }),
   conversation: (id: string) => request<{ messages: FadeMessage[] }>(`/api/fade/conversations/${id}`),

@@ -38,11 +38,22 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
         "parameters": { "type": "object", "properties": properties, "required": required } } })
 }
 
-pub fn definitions() -> Value {
+/// every tool Fade has on this machine: web search and code reading only where they are set up
+pub fn definitions(state: &AppState) -> Value {
+    tool_definitions(crate::fade_code::available(state), crate::fade_web::available(state))
+}
+
+fn tool_definitions(code_reading: bool, web_search: bool) -> Value {
     let mut all = base_definitions();
     if let Value::Array(tools) = &mut all {
         tools.extend(crate::fade_flow::definitions());
         tools.extend(crate::fade_servers::definitions());
+        if code_reading {
+            tools.extend(crate::fade_code::definitions());
+        }
+        if web_search {
+            tools.extend(crate::fade_web::definitions());
+        }
     }
     all
 }
@@ -186,6 +197,9 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
     }
     if crate::fade_flow::handles(name) {
         return crate::fade_flow::run(state, name, arguments).await;
+    }
+    if crate::fade_code::handles(name) {
+        return crate::fade_code::run(state, name, arguments).await;
     }
     let result = match name {
         "list_packs" => list_packs(state),
@@ -485,12 +499,16 @@ mod tests {
 
     #[test]
     fn every_tool_is_named_once_and_the_flow_is_there() {
-        let names: Vec<String> = definitions().as_array().unwrap().iter().map(|tool| tool["function"]["name"].as_str().unwrap().to_string()).collect();
+        let names_of = |tools: Value| -> Vec<String> { tools.as_array().unwrap().iter().map(|tool| tool["function"]["name"].as_str().unwrap().to_string()).collect() };
+        // web search and code reading are described only where they are set up
+        let bare = names_of(tool_definitions(false, false));
+        assert!(!bare.iter().any(|name| ["web_search", "read_code", "search_code", "list_code"].contains(&name.as_str())));
+        let names = names_of(tool_definitions(true, true));
         let mut unique = names.clone();
         unique.sort();
         unique.dedup();
         assert_eq!(unique.len(), names.len(), "{names:?}");
-        for flow in ["propose_bundle_change", "propose_new_pack", "propose_verify", "propose_server", "drive_ui", "list_servers", "server_upgrade_plan", "propose_server_action", "propose_preview", "propose_move", "propose_end_preview"] {
+        for flow in ["propose_bundle_change", "propose_new_pack", "propose_verify", "propose_server", "drive_ui", "list_servers", "server_upgrade_plan", "propose_server_action", "propose_preview", "propose_move", "propose_end_preview", "get_dependencies", "web_search", "read_code", "search_code", "list_code"] {
             assert!(names.iter().any(|name| name == flow), "{flow}");
         }
     }

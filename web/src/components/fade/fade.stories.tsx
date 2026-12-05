@@ -184,6 +184,34 @@ export const TheRevealHasLimits = meta.story({
   },
 })
 
+export const WebSearchHasItsOwnSwitch = meta.story({
+  parameters: {
+    api: {
+      'PUT /api/fade': { ...awake, web_search: { configured: true, enabled: false } },
+      '/api/fade': { ...awake, web_search: { configured: true, enabled: true }, code_reading: true },
+    },
+  },
+  render: () => <Settings />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const toggle = await canvas.findByTestId('web-search-switch')
+    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+    await userEvent.click(toggle)
+    await waitFor(() => expect(requests.some((request) => request.method === 'PUT' && JSON.stringify(request.body) === JSON.stringify({ web_search: false }))).toBe(true))
+    await waitFor(() => expect(canvas.getByTestId('web-search-switch')).toHaveAttribute('aria-checked', 'false'))
+  },
+})
+
+export const NoKeyNoWebSearchSwitch = meta.story({
+  parameters: { api: { '/api/fade': { ...awake, web_search: { configured: false, enabled: false } } } },
+  render: () => <Settings />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByTestId('ai-switch')
+    await expect(canvas.queryByTestId('web-search-setting')).toBeNull()
+  },
+})
+
 export const TiredAfterTheDailyCap = meta.story({
   parameters: { api: { 'POST /api/fade/chat': { ...proposing, mood: 'tired', cards: [], reply: "I'm out of energy for today... I'll be floating around again tomorrow!" } } },
   render: () => <FadeChat onClose={() => {}} />,
