@@ -59,8 +59,18 @@ pub fn candidates(lockfile: &Lockfile, projects: &[Project], graph: &Graph) -> V
     let stays_on_clients = |project_id: &str, moving: &BTreeSet<String>| {
         !moving.contains(project_id) && lockfile.mods.iter().any(|entry| entry.project_id == project_id && entry.client_side != SideSupport::Unsupported)
     };
+    let slug_of = |project_id: &str| lockfile.mods.iter().find(|entry| entry.project_id == project_id).map(|entry| entry.slug.as_str()).unwrap_or("");
     loop {
-        let needed: Vec<String> = moving.iter().filter(|id| graph.dependents(id).iter().any(|dependent| stays_on_clients(dependent, &moving))).cloned().collect();
+        let needed: Vec<String> = moving
+            .iter()
+            .filter(|id| {
+                let required = graph.dependents(id).iter().any(|dependent| stays_on_clients(dependent, &moving));
+                // addons often use the mod they extend without declaring it: Birds | Boids Addon loads Boids' classes on clients
+                let named_by_an_addon = lockfile.mods.iter().any(|entry| stays_on_clients(&entry.project_id, &moving) && names_as_a_word(&entry.slug, slug_of(id)));
+                required || named_by_an_addon
+            })
+            .cloned()
+            .collect();
         if needed.is_empty() {
             break;
         }
@@ -86,6 +96,16 @@ pub fn candidates(lockfile: &Lockfile, projects: &[Project], graph: &Graph) -> V
         .collect();
     found.sort_by(|a, b| b.suggested.cmp(&a.suggested).then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())));
     found
+}
+
+/// whether `slug` holds `word` as whole hyphen-separated parts ("birds-boids-addon" names "boids")
+pub fn names_as_a_word(slug: &str, word: &str) -> bool {
+    if word.len() < 4 || slug == word {
+        return false;
+    }
+    let parts: Vec<&str> = slug.split('-').collect();
+    let wanted: Vec<&str> = word.split('-').collect();
+    parts.windows(wanted.len()).any(|window| window == wanted.as_slice())
 }
 
 /// the suggestions for one revision (the newest when `number` is None)
@@ -181,5 +201,21 @@ mod tests {
         let ids: Vec<&str> = found.iter().map(|candidate| candidate.project_id.as_str()).collect();
         assert_eq!(ids, ["chunky", "structures"], "server-only labels first; placed, client-only, needed and needed-through-a-library mods stay");
         assert!(found[0].suggested && !found[1].suggested, "only author server-only labels are ticked");
+    }
+
+    #[test]
+    fn an_addon_staying_on_clients_keeps_the_mod_it_extends() {
+        use SideSupport::Required;
+        let lockfile = Lockfile {
+            game_version: "1.20.1".into(), loader: Loader::Fabric, loader_version: None, extra_files: vec![],
+            mods: vec![entry("boids", Required, Required, None), entry("birds-boids-addon", Required, Required, None)],
+        };
+        let projects = vec![project("boids", "unsupported", "required"), project("birds-boids-addon", "required", "required")];
+        // the addon declares nothing on modrinth: only its name says it
+        let found = candidates(&lockfile, &projects, &Graph::new(&lockfile, vec![]));
+        assert!(found.is_empty(), "{found:?}");
+        assert!(names_as_a_word("birds-boids-addon", "boids"));
+        assert!(!names_as_a_word("lithostitched", "lith"));
+        assert!(!names_as_a_word("structory-towers", "towers-x"));
     }
 }
