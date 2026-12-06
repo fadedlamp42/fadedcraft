@@ -15,6 +15,7 @@ import History from '../components/History'
 import { useOpenMod } from '../components/ModDrawer'
 import ProposalView from '../components/ProposalView'
 import Retarget from '../components/Retarget'
+import PlacementPicker from '../components/PlacementPicker'
 import VersionPicker from '../components/VersionPicker'
 import { Badge, Button, Card, ClientBadge, LoaderBadge, ModIcon, SideBadges, VerificationBadge, useToast } from '../ui'
 import { ClientCheckPanel } from '../components/ClientCheckPanel'
@@ -313,7 +314,7 @@ export default function PackDetail() {
                   {mod.version_number} · {mod.file_name} · {(mod.size / 1e6).toFixed(1)} MB
                 </div>
               </div>
-              <SideBadges client={mod.client_side} server={mod.server_side} />
+              {isLatest ? <PlacementPicker packId={id} mod={mod} onChanged={refresh} /> : <SideBadges client={mod.client_side} server={mod.server_side} />}
               {isLatest && <VersionPicker packId={id} lockfile={lockfile} mod={mod} onChanged={refresh} />}
               {isLatest && !mod.required_by && (
                 <Button size="sm" variant="ghost" data-testid={`remove-${mod.slug}`} busy={remove.isPending && remove.variables === mod.project_id} onClick={() => remove.mutate(mod.project_id)}>

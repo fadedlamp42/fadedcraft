@@ -34,6 +34,9 @@ const mod = (slug: string, title: string, requiredBy: string | null = null, serv
 
 export const createMods = [mod('create', 'Create'), mod('createaddition', 'Create Crafts & Additions')]
 
+/** C2ME as modrinth labels it: optional on clients, so it is installed there unless the pack says server only */
+export const c2me: PackMod = { ...mod('c2me-fabric', 'Concurrent Chunk Management Engine (Fabric)'), client_side: 'optional' }
+
 export const forgeDependency: Diagnosis = {
   id: 'forge_dependency',
   severity: 'fatal',

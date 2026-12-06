@@ -11,6 +11,7 @@ mod autofix;
 mod backups;
 mod bundles;
 mod changes;
+mod placement;
 mod config_keys;
 mod client_assets;
 mod client_check;

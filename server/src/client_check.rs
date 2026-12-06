@@ -281,13 +281,65 @@ async fn failed(state: &AppState, server: &Server, revision: &Revision, game: &P
     let context = Context { lockfile: Some(&revision.lockfile), memory: CLIENT_HEAP, image_tag: &tag, default_image_tag: crate::docker::java_tag(&server.game_version), exit_code: None, stopping: false };
     let diagnoses = diagnose(&lines, &context);
     state.hosting.note(&server.id, format!("[fadedcraft] client check failed: {reason}")).await;
-    let excerpt = lines.iter().rev().take(30).rev().cloned().collect();
-    ClientCheck { log_excerpt: excerpt, diagnoses, ..ClientCheck::with(ClientStatus::Failed, Some(reason)) }
+    ClientCheck { log_excerpt: excerpt(&lines), diagnoses, ..ClientCheck::with(ClientStatus::Failed, Some(reason)) }
+}
+
+/// what Fade is told about a revision's client check: whether players can get
+/// in, and the crash that stops them. "boots" alone is the server's half;
+/// on Aged r21 it read "verified" while every client crashed, and Fade told
+/// her "a real client joined it" and blamed her Java.
+pub fn for_fade(verification: Option<&crate::model::Verification>) -> serde_json::Value {
+    let Some(check) = verification.and_then(|verdict| verdict.client.as_ref()) else {
+        return serde_json::json!({ "status": "not run", "meaning": "nobody has checked that players can join this revision yet" });
+    };
+    serde_json::json!({
+        "status": check.status,
+        "players_can_join": matches!(check.status, ClientStatus::Joined),
+        "reason": check.reason,
+        "crash": excerpt(&check.log_excerpt),
+        "diagnoses": check.diagnoses.iter().map(|diagnosis| diagnosis.title.clone()).collect::<Vec<_>>(),
+        "missing_models": check.missing_models.len(),
+        "missing_textures": check.missing_textures.len(),
+    })
+}
+
+/// the part of a failure a person (or Fade) can act on. for a crash report:
+/// its description and every exception with its "Caused by" chain, keeping
+/// frames from mods and dropping the JDK's and the loader's own, which name
+/// no culprit. Aged r21's excerpt used to be 30 JDK frames from the middle of
+/// the report, without the `Can't load library` line or Particular's name.
+pub fn excerpt(lines: &[String]) -> Vec<String> {
+    let is_report = lines.first().is_some_and(|line| line.contains("Minecraft Crash Report"));
+    if !is_report {
+        return lines.iter().rev().take(30).rev().cloned().collect();
+    }
+    let internal_frame = |line: &str| {
+        let frame = line.trim_start();
+        frame.starts_with("at java.") || frame.starts_with("at jdk.") || frame.starts_with("at net.fabricmc.loader") || frame.starts_with("at knot//net.minecraft") || frame.starts_with("at net.minecraft")
+    };
+    lines
+        .iter()
+        .take_while(|line| !line.starts_with("A detailed walkthrough"))
+        .filter(|line| !internal_frame(line) && !line.trim_start().starts_with("..."))
+        .take(30)
+        .cloned()
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_crash_excerpt_keeps_the_cause_and_the_mods_not_the_jdk() {
+        let report = "---- Minecraft Crash Report ----\nDescription: Initializing game\njava.lang.RuntimeException: Could not execute entrypoint stage 'client' due to errors, provided by 'particular'\n\tat net.fabricmc.loader.impl.FabricLoaderImpl.lambda$invokeEntrypoints$0(FabricLoaderImpl.java:413)\nCaused by: java.lang.UnsatisfiedLinkError: Can't load library: /usr/lib/jvm/java-17-openjdk-amd64/lib/libawt_xawt.so\n\tat java.base/java.lang.ClassLoader.loadLibrary(ClassLoader.java:2398)\n\tat knot//com.chailotl.particular.Main.<clinit>(Main.java:50)\n\t... 6 more\nA detailed walkthrough of the error, its code path and all known details is as follows:\n-- Head --";
+        let lines: Vec<String> = report.lines().map(str::to_string).collect();
+        let kept = excerpt(&lines);
+        assert!(kept.iter().any(|line| line.contains("provided by 'particular'")));
+        assert!(kept.iter().any(|line| line.contains("Can't load library")));
+        assert!(kept.iter().any(|line| line.contains("com.chailotl.particular.Main")));
+        assert!(!kept.iter().any(|line| line.contains("java.base/") || line.contains("FabricLoaderImpl") || line.contains("-- Head --")));
+    }
 
     #[test]
     fn server_lines_say_when_the_client_joins_and_why_it_left() {

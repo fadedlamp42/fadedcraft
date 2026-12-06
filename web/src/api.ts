@@ -189,6 +189,7 @@ export interface Diff {
   added: PackMod[]
   removed: PackMod[]
   changed: { project_id: string; title: string; from: string; to: string }[]
+  placements?: { project_id: string; title: string; from: Placement; to: Placement }[]
 }
 
 export interface Proposal {
@@ -256,7 +257,16 @@ export interface Edit {
   remove_dependents?: boolean
   /** also remove what only the removed mods needed */
   remove_exclusive_dependencies?: boolean
+  /** project id or slug -> where the mod runs */
+  placements?: Record<string, Placement>
 }
+
+/** where a mod in a pack runs; server_only keeps it off players' machines */
+export type Placement = 'both' | 'server_only' | 'client_only'
+
+/** how a lockfile entry's sides read as a placement (mirrors `placement.rs`) */
+export const placementOf = (mod: { client_side: string; server_side: string }): Placement =>
+  mod.client_side === 'unsupported' ? 'server_only' : mod.server_side === 'unsupported' ? 'client_only' : 'both'
 
 export interface Server {
   id: string

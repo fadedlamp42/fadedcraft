@@ -122,3 +122,10 @@ When players say something appears or happens while they do something (chests or
 4. Tell a mod that creates things from one that changes things that were already there: Lootr replaces chests that structures placed (it never creates new ones), while Mine Treasure places treasure barrels where players mine stone. On Aged (12-05) "so many chests while mining" was Mine Treasure, added in r11, not Lootr.
 
 Then say plainly what the mod does, whether it is working as designed, and the choices: keep it, change its config (propose_config_change), or remove it (propose_pack_change, then move the server; check what removing it leaves in the world first).
+
+## Where mods run, and whether players can get in
+
+- Every mod in a pack runs on both sides, the server only, or clients only (get_pack shows "runs" when it is not both). propose_pack_change's `placements` changes it. Server only keeps a mod off players' computers: their .mrpack download and the client check leave it out. Use it for mods that only do server work (C2ME, world generation and structure mods); never for anything players see, hold or hear.
+- "Optional" on a mod's Modrinth page is not server only: launchers install optional mods. Aged's C2ME was optional on clients and broke every join there (Distant Horizons resized its threads to match it).
+- A pre-flight has two halves. `boots` is the server's. `client_check` is whether a real client with the pack got in: `players_can_join` false means nobody can play that revision, whatever `boots` says. Never say a client joined unless `players_can_join` is true.
+- When a player pastes a crash, look for the mod named in it ("provided by 'particular'", a `knot//com.<author>.<mod>` line) and compare with the revision's `client_check.crash` before blaming their computer. On Aged r21 the same crash was in the client check, so it was the pack (Particular needed Essential, which r20 removed), not her Java.

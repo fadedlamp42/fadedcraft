@@ -78,6 +78,7 @@ export function CardView({ card, onDone }: { card: FadeCard; onDone?: (outcome: 
           // "remove with what needs it": without these the removal comes back as kept
           remove_dependents: card.edit.remove_dependents || undefined,
           remove_exclusive_dependencies: card.edit.remove_exclusive_dependencies || undefined,
+          placements: card.edit.placements,
         })
         if (!result.committed) throw new Error(result.reason ?? 'the pack could not take that change')
         return `Saved as r${result.revision}`
@@ -121,6 +122,7 @@ export function CardView({ card, onDone }: { card: FadeCard; onDone?: (outcome: 
           {!!card.left_out?.length && <div className="text-amber-300">Left out (no fitting file): {card.left_out.join(', ')}</div>}
           {card.added.length > 0 && <div className="text-grass-300">+ {card.added.join(', ')}</div>}
           {card.removed.length > 0 && <div className="text-red-300">− {card.removed.join(', ')}</div>}
+          {!!card.placed?.length && <div className="text-sky-300">Runs on: {card.placed.join(', ')}</div>}
         </div>
       )}
       {card.kind === 'server_action' && (

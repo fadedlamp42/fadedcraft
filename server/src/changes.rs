@@ -39,6 +39,9 @@ pub struct Edit {
     /// also remove what only the removed mods needed
     #[serde(default)]
     pub remove_exclusive_dependencies: bool,
+    /// project id or slug -> where the mod runs (`placement.rs`)
+    #[serde(default)]
+    pub placements: HashMap<String, crate::placement::Placement>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -55,11 +58,13 @@ pub struct Diff {
     pub added: Vec<PackMod>,
     pub removed: Vec<PackMod>,
     pub changed: Vec<VersionChange>,
+    /// mods that moved between both sides, server only and clients only
+    pub placements: Vec<crate::placement::PlacementChange>,
 }
 
 impl Diff {
     pub fn is_empty(&self) -> bool {
-        self.target_changed.is_none() && self.added.is_empty() && self.removed.is_empty() && self.changed.is_empty()
+        self.target_changed.is_none() && self.added.is_empty() && self.removed.is_empty() && self.changed.is_empty() && self.placements.is_empty()
     }
 
     /// a commit-message-like sentence, used when the edit names none
@@ -87,6 +92,9 @@ impl Diff {
             parts.push(format!("set {} to {}", change.title, change.to));
         } else if !self.changed.is_empty() && self.target_changed.is_none() {
             parts.push(format!("update {} mod{}", self.changed.len(), if self.changed.len() == 1 { "" } else { "s" }));
+        }
+        for placed in &self.placements {
+            parts.push(format!("{} runs on {}", placed.title, placed.to.words()));
         }
         if parts.is_empty() {
             return "no changes".into();
@@ -117,6 +125,7 @@ pub fn diff(before: &Lockfile, after: &Lockfile) -> Diff {
                 to: m.version_number.clone(),
             })
             .collect(),
+        placements: crate::placement::changes(before, after),
     }
 }
 
@@ -271,6 +280,8 @@ pub async fn propose<S: Source>(
         keep_pinned_files_modrinth_cannot_relist(&before, &edit.remove, &mut resolution);
     }
     keep_unchanged_entries(&before, &mut resolution);
+    crate::placement::keep_sides_across_updates(&before, &mut resolution);
+    crate::placement::apply(&mut resolution.mods, &edit.placements)?;
     let loader_version = match (same_target && !edit.update_all, before.loader_version.clone()) {
         (true, Some(pinned)) => Some(pinned),
         _ => latest_loader_version(http, loader, &game_version).await?,

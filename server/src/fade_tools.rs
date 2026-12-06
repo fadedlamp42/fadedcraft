@@ -76,6 +76,7 @@ fn base_definitions() -> Value {
                 "update_all": { "type": "boolean", "description": "move every mod to its newest build that fits" },
                 "remove_dependents": { "type": "boolean", "description": "also remove every mod that needs a removed one (a mod another mod requires cannot leave alone)" },
                 "remove_exclusive_dependencies": { "type": "boolean", "description": "also remove the libraries only the removed mods needed" },
+                "placements": { "type": "object", "description": "where mods run, project id -> both | server_only | client_only. server_only keeps a mod off players' machines (the .mrpack and the client check leave it out); use it for server-side mods like C2ME, world generation and structure mods, never for anything players see or hold", "additionalProperties": { "type": "string", "enum": ["both", "server_only", "client_only"] } },
                 "reason": id("one short sentence the person will read") }), &["pack_id", "reason"]),
         tool("get_dependencies", "What one mod in a pack needs and what needs it (read from each build on Modrinth, which the pack list does not show). Call it before removing a mod, and whenever a removal did not take.",
             json!({ "pack_id": id("pack id"), "project_id": id("the mod's modrinth project id from get_pack") }), &["pack_id", "project_id"]),
@@ -122,6 +123,8 @@ struct PackChangeArgs {
     remove_dependents: bool,
     #[serde(default)]
     remove_exclusive_dependencies: bool,
+    #[serde(default)]
+    placements: std::collections::HashMap<String, crate::placement::Placement>,
     reason: String,
 }
 
@@ -282,7 +285,15 @@ fn get_pack(state: &AppState, pack_id: &str) -> Result<Outcome, Outcome> {
         "pack_id": pack.id, "name": pack.name, "revision": revision.number,
         "minecraft": revision.lockfile.game_version, "loader": revision.lockfile.loader,
         "boots": revision.verification.as_ref().map(|verdict| verdict.status),
-        "mods": revision.lockfile.mods.iter().map(|chosen| json!({ "id": chosen.project_id, "title": chosen.title, "needed_by": chosen.required_by })).collect::<Vec<_>>(),
+        "client_check": crate::client_check::for_fade(revision.verification.as_ref()),
+        "mods": revision.lockfile.mods.iter().map(|chosen| {
+            let placement = crate::placement::Placement::of(chosen);
+            let mut row = json!({ "id": chosen.project_id, "title": chosen.title, "needed_by": chosen.required_by });
+            if placement != crate::placement::Placement::Both {
+                row["runs"] = json!(placement.words());
+            }
+            row
+        }).collect::<Vec<_>>(),
     })))
 }
 
@@ -336,15 +347,15 @@ async fn get_dependencies(state: &AppState, args: &DependencyArgs) -> Result<Out
 
 async fn propose_pack_change(state: &AppState, args: PackChangeArgs) -> Result<Outcome, Outcome> {
     let retarget = args.game_version.is_some() || args.loader.is_some();
-    if args.add.is_empty() && args.remove.is_empty() && !retarget && !args.update_all {
-        return Err(refused("a proposal needs a mod to add or remove, a version change, or update_all"));
+    if args.add.is_empty() && args.remove.is_empty() && !retarget && !args.update_all && args.placements.is_empty() {
+        return Err(refused("a proposal needs a mod to add or remove, a placement, a version change, or update_all"));
     }
     if args.add.len() + args.remove.len() > MAX_MODS_PER_PROPOSAL {
         return Err(refused(format!("at most {MAX_MODS_PER_PROPOSAL} mods per proposal; split it up")));
     }
     let revision = state.database.latest_revision(&args.pack_id).ok().flatten().ok_or_else(|| refused(format!("no pack {}; call list_packs", args.pack_id)))?;
     let in_pack: Vec<&str> = revision.lockfile.mods.iter().map(|chosen| chosen.project_id.as_str()).collect();
-    if let Some(stranger) = args.remove.iter().find(|id| !in_pack.contains(&id.as_str())) {
+    if let Some(stranger) = args.remove.iter().chain(args.placements.keys()).find(|id| !in_pack.contains(&id.as_str())) {
         return Err(refused(format!("{stranger} is not in this pack; use the ids from get_pack")));
     }
     let mut edit = Edit {
@@ -355,6 +366,7 @@ async fn propose_pack_change(state: &AppState, args: PackChangeArgs) -> Result<O
         update_all: args.update_all,
         remove_dependents: args.remove_dependents,
         remove_exclusive_dependencies: args.remove_exclusive_dependencies,
+        placements: args.placements.clone(),
         message: Some(format!("Fade: {}", args.reason.chars().take(120).collect::<String>())),
         ..Default::default()
     };
@@ -388,7 +400,8 @@ async fn propose_pack_change(state: &AppState, args: PackChangeArgs) -> Result<O
     let card = json!({
         "kind": "pack_change", "pack_id": args.pack_id, "reason": args.reason,
         "edit": { "add": edit.add, "remove": edit.remove, "message": edit.message, "game_version": edit.game_version, "loader": edit.loader, "update_all": edit.update_all, "allow_partial": edit.allow_partial,
-                  "remove_dependents": edit.remove_dependents, "remove_exclusive_dependencies": edit.remove_exclusive_dependencies },
+                  "remove_dependents": edit.remove_dependents, "remove_exclusive_dependencies": edit.remove_exclusive_dependencies, "placements": edit.placements },
+        "placed": proposal.diff.placements.iter().map(|placed| format!("{}: {}", placed.title, placed.to.words())).collect::<Vec<_>>(),
         "retarget": proposal.diff.target_changed, "updated": proposal.diff.changed.len(), "left_out": left_out,
         "added": proposal.diff.added.iter().map(|m| m.title.clone()).collect::<Vec<_>>(),
         "removed": proposal.diff.removed.iter().map(|m| m.title.clone()).collect::<Vec<_>>(),

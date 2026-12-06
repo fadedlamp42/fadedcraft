@@ -2,7 +2,7 @@
 // mirrors server/src/fade.rs and fade_tools.rs. Fade only ever proposes;
 // applying a card goes through the app's normal routes (api.commit, api.saveSettings).
 
-import { post, request, type Loader } from './api'
+import { post, request, type Loader, type Placement } from './api'
 import type { DriveStep } from './fadeDrive'
 
 export interface FadeStatus {
@@ -24,8 +24,10 @@ export type FadeCard =
       kind: 'pack_change'
       pack_id: string
       reason: string
-      edit: { add: string[]; remove: string[]; message: string | null; game_version?: string | null; loader?: Loader | null; update_all?: boolean; allow_partial?: boolean; remove_dependents?: boolean; remove_exclusive_dependencies?: boolean }
+      edit: { add: string[]; remove: string[]; message: string | null; game_version?: string | null; loader?: Loader | null; update_all?: boolean; allow_partial?: boolean; remove_dependents?: boolean; remove_exclusive_dependencies?: boolean; placements?: Record<string, Placement> }
       added: string[]
+      /** "C2ME: server only" */
+      placed?: string[]
       removed: string[]
       retarget?: string | null
       updated?: number

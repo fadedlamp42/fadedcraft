@@ -50,6 +50,11 @@ export const GLOSSARY: Record<string, Entry> = {
     term: 'Client-only and server-only',
     short: 'Some mods only matter on players\u2019 computers (shaders, minimaps); some only on the server. Client-only mods stay in the pack but are skipped when the server installs it.',
   },
+  placement: {
+    term: 'Where it runs',
+    short: 'Each mod in a pack runs on both sides, the server only, or clients only. Server only keeps a mod off players\u2019 computers: their download and the client check leave it out.',
+    long: 'Use server only for mods that work on the server alone, like C2ME (faster chunk generation), which crashed players\u2019 games when it was installed on them. Never for anything players see or hold.',
+  },
   verify: {
     term: 'Verify',
     short: 'Boot the pack on a real throwaway server and prove it starts and answers, then have a real client with the same pack join it. With autofix on, fadedcraft repairs what it can along the way.',
