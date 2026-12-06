@@ -17,16 +17,12 @@
 //!   token budget with a running summary of the rest (`fade_history`),
 //!   and a cute apology instead of a stack trace when anything goes wrong.
 
-use axum::extract::{Path, State};
-use axum::routing::{get, post};
-use axum::{Json, Router};
 use chrono::{Datelike, Timelike, Utc};
 use rusqlite::params;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::error::{AppError, AppResult};
-use crate::model::short_id;
+use crate::error::AppResult;
 use crate::state::AppState;
 
 pub const TABLES: &str = "
@@ -43,7 +39,8 @@ CREATE TABLE IF NOT EXISTS fade_messages (
     completion_tokens INTEGER NOT NULL DEFAULT 0,
     cost_usd REAL NOT NULL DEFAULT 0,
     error TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    images TEXT
 );
 CREATE TABLE IF NOT EXISTS app_settings (
     key TEXT PRIMARY KEY,
@@ -76,6 +73,13 @@ Never host a revision that has not passed its pre-flight without saying so. When
 addresses (they are in the Applied message) and remind everyone joining to install the pack's mods (the .mrpack on the pack page). \
 Your face shows the emoticons :D ;) and :3 when they appear in your reply, so use one now and then (never more than one per reply). \
 Only talk about mods, packs and servers that your tools returned; never invent a mod, a version or a setting. \
+Plain words: say which mod causes it and what to tap or change, the way a friend who plays would; leave out Java class names, \
+stack frames, file paths and words like \"headless\" or \"mixin\" unless they ask for the details. \
+Say what a server or pack is doing right now (its revision, whether it is running, who is online, whether players can join it) \
+only from a tool result in this turn; if you have not just checked, check first or say you have not checked. \
+You cannot see their screen. When they describe one you would have to guess at (a launcher, an error window, a settings page), \
+ask them to attach a screenshot with the picture button next to the message box. When they attach one, look at it and talk only \
+about what is actually in it. \
 If a tool returns an error, say what went wrong in one cute, honest sentence and suggest the next step. \
 To set up a new server, ask one quiz question at a time (how should it feel: cozy or tough? PvP? difficulty? keep inventory?), \
 then propose settings. Removing mods from a world people already play can delete their things; mention the \
@@ -128,7 +132,7 @@ pub fn setting(state: &AppState, key: &str) -> Option<String> {
         .ok()
 }
 
-fn set_setting(state: &AppState, key: &str, value: &str) -> AppResult<()> {
+pub(crate) fn set_setting(state: &AppState, key: &str, value: &str) -> AppResult<()> {
     state.database.with(|c| {
         c.execute("INSERT INTO app_settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", params![key, value])
             .map(|_| ())
@@ -141,7 +145,7 @@ pub fn ai_enabled(state: &AppState) -> bool {
     state.config.ai_key.is_some() && setting(state, "ai_enabled").map(|value| value == "true").unwrap_or(true)
 }
 
-fn spent_today(state: &AppState) -> f64 {
+pub(crate) fn spent_today(state: &AppState) -> f64 {
     let today = Utc::now().format("%Y-%m-%d").to_string();
     state
         .database
@@ -175,13 +179,15 @@ pub struct Logged {
     pub output: u64,
     pub cost_usd: f64,
     pub error: Option<String>,
+    /// ids of screenshots attached to a person's message (`fade_images`)
+    pub images: Vec<String>,
 }
 
-fn log(state: &AppState, conversation_id: &str, entry: &Logged) {
+pub(crate) fn log(state: &AppState, conversation_id: &str, entry: &Logged) {
     let _ = state.database.with(|c| {
         c.execute(
             "INSERT INTO fade_messages (conversation_id, role, content, tool_calls, tool_call_id, model, prompt_cache_hit_tokens,
-             prompt_cache_miss_tokens, completion_tokens, cost_usd, error, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+             prompt_cache_miss_tokens, completion_tokens, cost_usd, error, created_at, images) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 conversation_id,
                 entry.role,
@@ -195,6 +201,7 @@ fn log(state: &AppState, conversation_id: &str, entry: &Logged) {
                 entry.cost_usd,
                 entry.error,
                 Utc::now().to_rfc3339(),
+                (!entry.images.is_empty()).then(|| json!(entry.images).to_string()),
             ],
         )
     });
@@ -235,13 +242,13 @@ async fn complete(state: &AppState, messages: &[Value], last_round: bool) -> any
     })
 }
 
-/// one bounded, tool-free request for the running summary; logged (as role "summary") so it counts toward the daily cap
-pub(crate) async fn summarize(state: &AppState, conversation_id: &str, messages: &[Value]) -> Option<String> {
-    if spent_today(state) >= state.config.ai_daily_cap_usd {
+/// one bounded, tool-free request (a running summary, a thread's name), logged under `role` so it counts toward the daily cap
+pub(crate) async fn small_completion(state: &AppState, conversation_id: &str, role: &str, messages: &[Value], max_tokens: u32) -> Option<String> {
+    if !ai_enabled(state) || spent_today(state) >= state.config.ai_daily_cap_usd {
         return None;
     }
     let key = state.config.ai_key.as_deref()?;
-    let body = json!({ "model": state.config.ai_model, "thinking": { "type": "disabled" }, "max_tokens": 300, "messages": messages });
+    let body = json!({ "model": state.config.ai_model, "thinking": { "type": "disabled" }, "max_tokens": max_tokens, "messages": messages });
     let response = state.http.post(ENDPOINT).bearer_auth(key).json(&body).timeout(std::time::Duration::from_secs(60)).send().await.ok()?;
     let answer: Value = response.json().await.ok()?;
     let text = answer["choices"][0]["message"]["content"].as_str()?.trim().to_string();
@@ -254,9 +261,14 @@ pub(crate) async fn summarize(state: &AppState, conversation_id: &str, messages:
     log(
         state,
         conversation_id,
-        &Logged { role: "summary".into(), content: text.clone(), model: Some(state.config.ai_model.clone()), cache_hit: hit, cache_miss: miss, output, cost_usd: cost_usd(hit, miss, output, is_peak(Utc::now())), ..Default::default() },
+        &Logged { role: role.into(), content: text.clone(), model: Some(state.config.ai_model.clone()), cache_hit: hit, cache_miss: miss, output, cost_usd: cost_usd(hit, miss, output, is_peak(Utc::now())), ..Default::default() },
     );
     (!text.is_empty()).then_some(text)
+}
+
+/// the running summary of what fell out of the history budget
+pub(crate) async fn summarize(state: &AppState, conversation_id: &str, messages: &[Value]) -> Option<String> {
+    small_completion(state, conversation_id, "summary", messages, 300).await
 }
 
 /// what the person sees for one turn: Fade's words and any proposal cards
@@ -273,8 +285,8 @@ pub struct Turn {
 const OOPS: &str = "Oops, my ghost brain fizzled for a second there. Could you ask me again?";
 const TIRED: &str = "I'm out of energy for today... I'll be floating around again tomorrow!";
 
-/// one message from the person through to Fade's reply, with every step logged
-pub async fn chat(state: &AppState, conversation_id: &str, text: &str, page: Option<&str>) -> Turn {
+/// one message from the person (words and any stored screenshots) through to Fade's reply, with every step logged
+pub async fn chat(state: &AppState, conversation_id: &str, text: &str, images: &[String], page: Option<&str>) -> Turn {
     let mut turn = Turn { conversation_id: conversation_id.to_string(), mood: "ok".into(), ..Default::default() };
     if !ai_enabled(state) {
         turn.mood = "off".into();
@@ -282,7 +294,7 @@ pub async fn chat(state: &AppState, conversation_id: &str, text: &str, page: Opt
         return turn;
     }
     let text: String = text.trim().chars().take(MAX_MESSAGE_CHARACTERS).collect();
-    if text.is_empty() {
+    if text.is_empty() && images.is_empty() {
         turn.reply = "I'm listening!".into();
         return turn;
     }
@@ -292,7 +304,7 @@ pub async fn chat(state: &AppState, conversation_id: &str, text: &str, page: Opt
         turn.spent_today_usd = spent_today(state);
         return turn;
     }
-    log(state, conversation_id, &Logged { role: "user".into(), content: text.clone(), ..Default::default() });
+    log(state, conversation_id, &Logged { role: "user".into(), content: text.clone(), images: images.to_vec(), ..Default::default() });
     let context = format!("{}{}\n\nThe person is looking at {} in the app.", instructions(), optional_guide(state), page.unwrap_or("the home page"));
     let mut searches = 0;
     for round in 0..MAX_TOOL_ROUNDS {
@@ -373,121 +385,6 @@ pub async fn chat(state: &AppState, conversation_id: &str, text: &str, page: Opt
     }
     turn.spent_today_usd = spent_today(state);
     turn
-}
-
-// ---- routes ----
-
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/api/fade", get(status).put(update_settings))
-        .route("/api/fade/chat", post(chat_route))
-        .route("/api/fade/conversations/{id}", get(conversation))
-        .route("/api/fade/log", get(recent_log))
-}
-
-async fn status(State(state): State<AppState>) -> Json<Value> {
-    Json(json!({
-        "enabled": ai_enabled(&state),
-        "switch": setting(&state, "ai_enabled").map(|value| value == "true").unwrap_or(true),
-        "has_key": state.config.ai_key.is_some(),
-        "model": state.config.ai_model,
-        "spent_today_usd": spent_today(&state),
-        "daily_cap_usd": state.config.ai_daily_cap_usd,
-        "web_search": {
-            "configured": state.config.exa_key.is_some(),
-            "enabled": crate::fade_web::available(&state),
-        },
-        "code_reading": crate::fade_code::available(&state),
-    }))
-}
-
-#[derive(Deserialize)]
-struct SettingsBody {
-    enabled: Option<bool>,
-    /// Fade's web search on its own, when a key is configured
-    web_search: Option<bool>,
-}
-
-async fn update_settings(State(state): State<AppState>, Json(body): Json<SettingsBody>) -> AppResult<Json<Value>> {
-    if let Some(enabled) = body.enabled {
-        set_setting(&state, "ai_enabled", if enabled { "true" } else { "false" })?;
-    }
-    if let Some(web_search) = body.web_search {
-        set_setting(&state, "web_search_enabled", if web_search { "true" } else { "false" })?;
-    }
-    Ok(status(State(state)).await)
-}
-
-#[derive(Deserialize)]
-pub struct ScreenItem {
-    target: String,
-    label: String,
-}
-
-#[derive(Deserialize)]
-struct ChatBody {
-    conversation_id: Option<String>,
-    message: String,
-    /// what is clickable on the person's screen right now, so drive_ui can name real targets
-    #[serde(default)]
-    screen: Vec<ScreenItem>,
-    /// where the person is in the app ("the pack Aged"), so Fade knows what "this" means
-    page: Option<String>,
-}
-
-async fn chat_route(State(state): State<AppState>, Json(body): Json<ChatBody>) -> Json<Turn> {
-    let conversation_id = body.conversation_id.filter(|id| id.len() <= 40 && !id.is_empty()).unwrap_or_else(short_id);
-    let screen: Vec<String> = body
-        .screen
-        .iter()
-        .take(80)
-        .map(|item| format!("{} ({})", item.target.chars().take(60).collect::<String>(), item.label.chars().take(60).collect::<String>()))
-        .collect();
-    let page = format!("{}. Clickable on screen: {}", body.page.as_deref().unwrap_or("the home page"), if screen.is_empty() { "unknown".into() } else { screen.join(", ") });
-    Json(chat(&state, &conversation_id, &body.message, Some(&page)).await)
-}
-
-/// what the person said, Fade's replies and the cards, for redrawing a chat
-async fn conversation(State(state): State<AppState>, Path(id): Path<String>) -> AppResult<Json<Value>> {
-    let rows: Vec<(String, String)> = state.database.with(|c| {
-        let mut statement = c.prepare(
-            "SELECT role, content FROM fade_messages WHERE conversation_id = ?1 AND error IS NULL
-             AND (role IN ('user', 'card') OR (role = 'assistant' AND content != '')) ORDER BY id",
-        )?;
-        let rows = statement.query_map(params![id], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        rows.collect()
-    })?;
-    if rows.is_empty() {
-        return Err(AppError::NotFound("no such conversation".into()));
-    }
-    let messages: Vec<Value> = rows
-        .into_iter()
-        .map(|(role, content)| match role.as_str() {
-            "card" => json!({ "role": "card", "card": serde_json::from_str::<Value>(&content).unwrap_or(Value::Null) }),
-            _ => json!({ "role": role, "content": content }),
-        })
-        .collect();
-    Ok(Json(json!({ "messages": messages })))
-}
-
-/// the raw log, newest first, for reading conversations back (and judging the model)
-async fn recent_log(State(state): State<AppState>) -> AppResult<Json<Value>> {
-    let rows: Vec<Value> = state.database.with(|c| {
-        let mut statement = c.prepare(
-            "SELECT id, conversation_id, role, content, tool_calls, model, prompt_cache_hit_tokens, prompt_cache_miss_tokens,
-             completion_tokens, cost_usd, error, created_at FROM fade_messages ORDER BY id DESC LIMIT 200",
-        )?;
-        let rows = statement.query_map([], |row| {
-            Ok(json!({
-                "id": row.get::<_, i64>(0)?, "conversation_id": row.get::<_, String>(1)?, "role": row.get::<_, String>(2)?,
-                "content": row.get::<_, String>(3)?, "tool_calls": row.get::<_, Option<String>>(4)?, "model": row.get::<_, Option<String>>(5)?,
-                "cache_hit": row.get::<_, i64>(6)?, "cache_miss": row.get::<_, i64>(7)?, "output": row.get::<_, i64>(8)?,
-                "cost_usd": row.get::<_, f64>(9)?, "error": row.get::<_, Option<String>>(10)?, "created_at": row.get::<_, String>(11)?,
-            }))
-        })?;
-        rows.collect()
-    })?;
-    Ok(Json(json!({ "messages": rows, "context": crate::fade_history::recent_context(&state) })))
 }
 
 #[cfg(test)]

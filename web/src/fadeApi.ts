@@ -56,15 +56,32 @@ export interface FadeTurn {
 }
 
 /** `fresh`: arrived in this sitting, so it animates in (never set on messages read back from the log) */
+/** a thread: one conversation with Fade, listed on every device (server/src/fade_threads.rs) */
+export interface FadeThread {
+  id: string
+  title: string | null
+  /** 'auto' when Fade named it, 'person' once renamed by hand (then never renamed again) */
+  title_source: 'auto' | 'person' | null
+  created_at: string
+  last_active_at: string
+  /** the opening words of its first message */
+  opening: string | null
+  messages: number
+}
+
+/** `images`: a fresh message's data urls, or a stored message's image ids */
 export type FadeMessage =
-  | { role: 'user' | 'assistant'; content: string; fresh?: boolean }
+  | { role: 'user' | 'assistant'; content: string; images?: string[]; fresh?: boolean }
   | { role: 'card'; card: FadeCard; fresh?: boolean; delayMs?: number }
 
 export const fadeApi = {
   status: () => request<FadeStatus>('/api/fade'),
   setEnabled: (enabled: boolean) => request<FadeStatus>('/api/fade', { method: 'PUT', body: JSON.stringify({ enabled }) }),
   setWebSearch: (on: boolean) => request<FadeStatus>('/api/fade', { method: 'PUT', body: JSON.stringify({ web_search: on }) }),
-  chat: (message: string, conversationId: string | null, page: string, screen: { target: string; label: string }[] = []) =>
-    post<FadeTurn>('/api/fade/chat', { message, conversation_id: conversationId, page, screen }),
-  conversation: (id: string) => request<{ messages: FadeMessage[] }>(`/api/fade/conversations/${id}`),
+  chat: (message: string, conversationId: string | null, page: string, screen: { target: string; label: string }[] = [], images: string[] = []) =>
+    post<FadeTurn>('/api/fade/chat', { message, conversation_id: conversationId, page, screen, images }),
+  conversation: (id: string) => request<{ messages: FadeMessage[]; thread: FadeThread | null }>(`/api/fade/conversations/${encodeURIComponent(id)}`),
+  threads: () => request<{ threads: FadeThread[] }>('/api/fade/threads'),
+  thread: (id: string) => request<FadeThread>(`/api/fade/threads/${encodeURIComponent(id)}`),
+  renameThread: (id: string, title: string) => request<FadeThread>(`/api/fade/threads/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ title }) }),
 }

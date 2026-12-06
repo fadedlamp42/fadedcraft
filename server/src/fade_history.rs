@@ -13,6 +13,8 @@
 //!   (decisions, revisions saved, mods removed, servers moved), written by the
 //!   same cheap model only when enough new history has fallen out;
 //! - each round records what it sent (`fade_context`), readable in the log.
+//! - screenshots are sent as pictures only in the newest few turns; older
+//!   ones become a one-line note, since every image costs tokens every round.
 
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
@@ -42,6 +44,10 @@ CREATE TABLE IF NOT EXISTS fade_context (
 pub const HISTORY_TOKEN_BUDGET: usize = 32_000;
 /// tool results in the newest this-many person turns are sent whole
 const FULL_TOOL_RESULT_TURNS: usize = 3;
+/// screenshots in the newest this-many person turns are sent as pictures
+const IMAGE_TURNS: usize = 3;
+/// a picture part points at a stored image until `for_round` turns it into a data url
+const IMAGE_REFERENCE_PREFIX: &str = "fade-image:";
 /// an older tool result keeps this many characters
 const TRIMMED_TOOL_RESULT_CHARACTERS: usize = 600;
 /// how many messages may fall out of the budget before the summary is rewritten
@@ -57,6 +63,8 @@ pub struct Stored {
     pub content: String,
     pub tool_calls: Option<String>,
     pub tool_call_id: Option<String>,
+    /// screenshot ids, on a person's message
+    pub images: Vec<String>,
 }
 
 /// what one round sends, before the summary
@@ -80,7 +88,22 @@ fn trimmed(content: &str) -> String {
     format!("{opening} ... (trimmed: an older tool result; call the tool again for the full answer)")
 }
 
-fn as_message(stored: &Stored, content: String) -> Value {
+/// a person's words with their screenshots: pictures while recent, a note once old
+fn with_images(text: &str, images: &[String], recent: bool) -> (Value, usize) {
+    if images.is_empty() {
+        return (json!(text), 0);
+    }
+    if !recent {
+        let note = format!("{text}\n(they attached {} screenshot{} here; it is no longer shown)", images.len(), if images.len() == 1 { "" } else { "s" });
+        return (json!(note), 0);
+    }
+    let words = if text.is_empty() { "(a screenshot, no words)" } else { text };
+    let mut parts = vec![json!({ "type": "text", "text": words })];
+    parts.extend(images.iter().map(|id| json!({ "type": "image_url", "image_url": { "url": format!("{IMAGE_REFERENCE_PREFIX}{id}") } })));
+    (Value::Array(parts), images.len() * crate::fade_images::ESTIMATED_TOKENS_PER_IMAGE)
+}
+
+fn as_message(stored: &Stored, content: Value) -> Value {
     let mut message = json!({ "role": stored.role, "content": content });
     if let Some(calls) = stored.tool_calls.as_deref().and_then(|calls| serde_json::from_str::<Value>(calls).ok()) {
         message["tool_calls"] = calls;
@@ -107,8 +130,9 @@ pub fn window(stored: &[Stored], budget: usize) -> Window {
     let mut tool_results_trimmed = 0;
     for (index, message) in stored.iter().enumerate().rev() {
         let shrink = message.role == "tool" && turns_from_end[index] >= FULL_TOOL_RESULT_TURNS && message.content.chars().count() > TRIMMED_TOOL_RESULT_CHARACTERS;
-        let content = if shrink { trimmed(&message.content) } else { message.content.clone() };
-        let cost = estimate_tokens(&content) + message.tool_calls.as_deref().map(estimate_tokens).unwrap_or(0);
+        let text = if shrink { trimmed(&message.content) } else { message.content.clone() };
+        let (content, image_cost) = with_images(&text, &message.images, turns_from_end[index] < IMAGE_TURNS);
+        let cost = estimate_tokens(&text) + image_cost + message.tool_calls.as_deref().map(estimate_tokens).unwrap_or(0);
         if tokens + cost > budget && !picked.is_empty() {
             break;
         }
@@ -140,11 +164,13 @@ fn read(state: &AppState, conversation_id: &str) -> Vec<Stored> {
         .database
         .with(|c| {
             let mut statement = c.prepare(
-                "SELECT id, role, content, tool_calls, tool_call_id FROM fade_messages
+                "SELECT id, role, content, tool_calls, tool_call_id, images FROM fade_messages
                  WHERE conversation_id = ?1 AND error IS NULL AND role IN ('user', 'assistant', 'tool') ORDER BY id DESC LIMIT ?2",
             )?;
             let rows = statement.query_map(params![conversation_id, MESSAGES_READ], |row| {
-                Ok(Stored { id: row.get(0)?, role: row.get(1)?, content: row.get(2)?, tool_calls: row.get(3)?, tool_call_id: row.get(4)? })
+                let images: Option<String> = row.get(5)?;
+                let images = images.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+                Ok(Stored { id: row.get(0)?, role: row.get(1)?, content: row.get(2)?, tool_calls: row.get(3)?, tool_call_id: row.get(4)?, images })
             })?;
             rows.collect()
         })
@@ -168,7 +194,10 @@ fn summary_request(previous: Option<&str>, left_out: &[Stored]) -> Vec<Value> {
     let lines: Vec<String> = left_out
         .iter()
         .filter(|message| message.role != "tool" || message.content.len() < 400)
-        .map(|message| format!("{}: {}", message.role, message.content.chars().take(500).collect::<String>()))
+        .map(|message| {
+            let pictures = if message.images.is_empty() { String::new() } else { format!(" (with {} screenshot(s))", message.images.len()) };
+            format!("{}: {}{pictures}", message.role, message.content.chars().take(500).collect::<String>())
+        })
         .collect();
     vec![
         json!({ "role": "system", "content": "You keep a running summary of a chat between a person and Fade, the assistant in fadedcraft (a Minecraft modpack and server app). \
@@ -219,8 +248,21 @@ pub async fn for_round(state: &AppState, conversation_id: &str) -> Vec<Value> {
     if let (Some((_, text)), true) = (&summary, window.left_out_count > 0) {
         messages.push(json!({ "role": "system", "content": format!("Earlier in this conversation (summary, older messages are not shown): {text}") }));
     }
-    messages.extend(window.messages);
+    messages.extend(window.messages.into_iter().map(|message| resolve_images(state, message)));
     messages
+}
+
+/// picture parts pointing at stored images become data urls; a missing image becomes a note
+fn resolve_images(state: &AppState, mut message: Value) -> Value {
+    let Some(parts) = message["content"].as_array_mut() else { return message };
+    for part in parts.iter_mut() {
+        let Some(reference) = part["image_url"]["url"].as_str().and_then(|url| url.strip_prefix(IMAGE_REFERENCE_PREFIX)) else { continue };
+        *part = match crate::fade_images::data_url(state, reference) {
+            Some(url) => json!({ "type": "image_url", "image_url": { "url": url } }),
+            None => json!({ "type": "text", "text": "(a screenshot that is no longer stored)" }),
+        };
+    }
+    message
 }
 
 /// the newest rounds' stats, for the log
@@ -249,7 +291,7 @@ mod tests {
     use super::*;
 
     fn message(id: i64, role: &str, content: &str) -> Stored {
-        Stored { id, role: role.into(), content: content.into(), tool_calls: None, tool_call_id: (role == "tool").then(|| format!("call-{id}")) }
+        Stored { id, role: role.into(), content: content.into(), tool_calls: None, tool_call_id: (role == "tool").then(|| format!("call-{id}")), images: Vec::new() }
     }
 
     /// a person turn: question, a tool call, its result, an answer
@@ -295,6 +337,20 @@ mod tests {
         let calls = window.messages.iter().filter(|m| m.get("tool_calls").is_some()).count();
         let results = window.messages.iter().filter(|m| m["role"] == "tool").count();
         assert_eq!(calls, results);
+    }
+
+    #[test]
+    fn screenshots_are_pictures_while_recent_and_notes_once_old() {
+        let mut stored: Vec<Stored> = (0..5).flat_map(|n| turn(n * 4 + 1, "small")).collect();
+        stored[0].images = vec!["old1".into()];
+        stored[16].images = vec!["new1".into(), "new2".into()];
+        let window = window(&stored, HISTORY_TOKEN_BUDGET);
+        let old = window.messages[0]["content"].as_str().unwrap();
+        assert!(old.contains("attached 1 screenshot here"), "{old}");
+        let parts = window.messages[16]["content"].as_array().unwrap();
+        assert_eq!(parts.len(), 3);
+        assert_eq!(parts[1]["image_url"]["url"], "fade-image:new1");
+        assert!(window.tokens > 2 * crate::fade_images::ESTIMATED_TOKENS_PER_IMAGE, "pictures count toward the budget");
     }
 
     #[test]

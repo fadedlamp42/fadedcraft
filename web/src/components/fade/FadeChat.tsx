@@ -1,35 +1,30 @@
-// talking to Fade: his replies, and the change cards he proposes. a card does
-// nothing until the person taps Apply, which goes through the app's own routes
+// talking to Fade: his replies, the change cards he proposes, screenshots the
+// person attaches, and the thread it all belongs to. a card does nothing until
+// the person taps Apply, which goes through the app's own routes
 
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
-import { Send, X } from 'lucide-react'
+import { History, MessageSquarePlus, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Components } from 'react-markdown'
 import { useLocation } from 'react-router-dom'
 import { screenSnapshot, type DriveStep } from '../../fadeDrive'
 import { fadeApi, type FadeMessage, type FadeTurn } from '../../fadeApi'
 import { CardView } from './FadeCard'
-import { Button } from '../../ui'
 import { CopyButton } from '../CopyButton'
+import FadeComposer from './FadeComposer'
 import FadeGhost from './FadeGhost'
+import { ThreadList, ThreadTitle } from './FadeThreads'
+import { imageSource } from './attachImages'
 import SpookyReply, { AfterReply, countWords, revealTiming } from './SpookyReply'
 import { EMOTICON_POSES, type Pose } from './sprite'
 
-const CONVERSATION_KEY = 'fade-conversation'
-/** the server keeps the first 2,000 characters of a message */
-export const MAX_MESSAGE_CHARACTERS = 2000
-/** the composer grows with its text up to about this many lines, then scrolls */
-const MAX_COMPOSER_LINES = 6
+export { enterSends, MAX_MESSAGE_CHARACTERS } from './FadeComposer'
 
-/**
- * what Enter does in the composer: send, or start a new line. Shift+Enter is
- * always a new line; on a touch screen the keyboard's return key adds a line
- * and the send button sends, since phones have no Shift.
- */
-export function enterSends(key: { key: string; shiftKey: boolean; isComposing?: boolean }, touch: boolean): boolean {
-  return key.key === 'Enter' && !key.shiftKey && !key.isComposing && !touch
-}
+/** this device's open thread; the threads themselves live on the server */
+export const CONVERSATION_KEY = 'fade-conversation'
+/** Fade names a new thread in the background after his first reply; look again after this long */
+const NAMING_DELAY_MS = 6000
 
 /** where the person is, in words Fade can use ("pack abc123" lets him call get_pack) */
 export function describePage(pathname: string): string {
@@ -51,49 +46,80 @@ export function faceFor(reply: string): Pose | null {
   return EMOTICON_POSES.find(([pattern]) => pattern.test(reply))?.[1] ?? null
 }
 
-export default function FadeChat({ onClose, onDrive, onFace }: {
+function Screenshots({ images }: { images: string[] }) {
+  const [large, setLarge] = useState<number | null>(null)
+  return (
+    <div className="mb-1 flex flex-wrap gap-1.5" data-testid="fade-message-images">
+      {images.map((image, index) => (
+        <button key={index} type="button" onClick={() => setLarge(large === index ? null : index)} aria-label={`Screenshot ${index + 1}`}>
+          <img src={imageSource(image)} alt={`Screenshot ${index + 1}`} className={clsx('rounded-lg border border-ink-600 object-contain', large === index ? 'max-h-96 w-full' : 'max-h-32')} />
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export default function FadeChat({ onClose, onDrive, onFace, initialThread }: {
   onClose: () => void
   /** the corner takes over: he closes the chat and floats through the steps */
   onDrive?: (steps: DriveStep[]) => void
   /** an emoticon in his reply shows on his face */
   onFace?: (pose: Pose) => void
+  /** a thread to open instead of this device's last one (a `?thread=` link) */
+  initialThread?: string | null
 }) {
   const location = useLocation()
-  const [conversationId, setConversationId] = useState<string | null>(() => localStorage.getItem(CONVERSATION_KEY))
+  const client = useQueryClient()
+  const [conversationId, setConversationId] = useState<string | null>(() => initialThread ?? localStorage.getItem(CONVERSATION_KEY))
   const [messages, setMessages] = useState<FadeMessage[]>([])
-  const [draft, setDraft] = useState('')
+  const [showThreads, setShowThreads] = useState(false)
   const [mood, setMood] = useState<FadeTurn['mood']>('ok')
   const [face, setFace] = useState<Pose | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
-  const composer = useRef<HTMLTextAreaElement>(null)
-  const touch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true
-  // grow with the text, up to MAX_COMPOSER_LINES
+  const thread = useQuery({ queryKey: ['fade-thread', conversationId], queryFn: () => fadeApi.thread(conversationId!), enabled: !!conversationId, retry: false })
+
+  /** read a thread back from the log; after that the screen is the source */
+  const openThread = (id: string | null) => {
+    setShowThreads(false)
+    setMood('ok')
+    setConversationId(id)
+    setMessages([])
+    if (!id) {
+      localStorage.removeItem(CONVERSATION_KEY)
+      return
+    }
+    localStorage.setItem(CONVERSATION_KEY, id)
+    fadeApi.conversation(id).then(
+      (answer) => setMessages(answer.messages ?? []),
+      () => {
+        localStorage.removeItem(CONVERSATION_KEY)
+        setConversationId(null)
+      },
+    )
+  }
+  const opening = useRef(conversationId)
   useEffect(() => {
-    const area = composer.current
-    if (!area) return
-    area.style.height = 'auto'
-    const line = parseFloat(getComputedStyle(area).lineHeight) || 20
-    area.style.height = `${Math.min(area.scrollHeight, line * MAX_COMPOSER_LINES + 16)}px`
-  }, [draft])
-  // the conversation is read back from the log once, when the chat opens; after that the screen is the source
-  const initialConversation = useRef(conversationId)
-  useEffect(() => {
-    const id = initialConversation.current
-    if (!id) return
-    fadeApi.conversation(id).then((answer) => setMessages(answer.messages ?? []), () => setConversationId(null))
+    if (opening.current) openThread(opening.current)
   }, [])
   useEffect(() => {
-    bottom.current?.scrollIntoView?.({ block: 'end' })
-  }, [messages])
+    if (!showThreads) bottom.current?.scrollIntoView?.({ block: 'end' })
+  }, [messages, showThreads])
+
   const send = useMutation({
-    mutationFn: (text: string) => fadeApi.chat(text, conversationId, describePage(location.pathname), screenSnapshot()),
-    onMutate: (text) => setMessages((all) => [...all, { role: 'user', content: text }]),
+    mutationFn: ({ text, images }: { text: string; images: string[] }) => fadeApi.chat(text, conversationId, describePage(location.pathname), screenSnapshot(), images),
+    onMutate: ({ text, images }) => setMessages((all) => [...all, { role: 'user', content: text, images: images.length ? images : undefined }]),
     onSuccess: (turn) => {
       setMood(turn.mood)
       if (turn.conversation_id !== conversationId) {
         localStorage.setItem(CONVERSATION_KEY, turn.conversation_id)
         setConversationId(turn.conversation_id)
       }
+      const refreshThread = () => {
+        void client.invalidateQueries({ queryKey: ['fade-thread', turn.conversation_id] })
+        void client.invalidateQueries({ queryKey: ['fade-threads'] })
+      }
+      refreshThread()
+      setTimeout(refreshThread, NAMING_DELAY_MS)
       // cards appear once his words have
       const delayMs = revealTiming(countWords(turn.reply)).totalMs
       setMessages((all) => [...all, { role: 'assistant', content: turn.reply, fresh: true }, ...turn.cards.map((card) => ({ role: 'card' as const, card, fresh: true, delayMs }))])
@@ -112,101 +138,73 @@ export default function FadeChat({ onClose, onDrive, onFace }: {
       setMessages((all) => [...all, { role: 'assistant', content: "Oops, I couldn't reach my ghost brain. Is fadedcraft still running?" }])
     },
   })
+  const applied = (outcome: string) => send.mutate({ text: `Applied: ${outcome}`, images: [] })
   const pose: Pose = send.isPending ? 'happy' : mood === 'tired' || mood === 'oops' ? 'sad' : (face ?? 'idle')
-  const submit = () => {
-    const text = draft.trim()
-    if (!text || send.isPending) return
-    setDraft('')
-    send.mutate(text)
-  }
+  const iconButton = 'grid size-10 shrink-0 place-items-center rounded-lg text-zinc-400 hover:bg-ink-800'
   return (
     <div
       data-testid="fade-chat"
-      className="fixed inset-x-0 bottom-0 z-40 flex h-[78vh] flex-col rounded-t-2xl border border-violet-500/30 bg-ink-900 shadow-2xl md:inset-x-auto md:right-6 md:bottom-6 md:h-[34rem] md:w-[24rem] md:rounded-2xl"
+      className="fixed inset-0 z-40 flex h-dvh flex-col border-violet-500/30 bg-ink-900 shadow-2xl md:inset-auto md:right-6 md:bottom-6 md:h-[min(48rem,calc(100dvh-3rem))] md:w-[36rem] md:rounded-2xl md:border"
     >
-      <div className="flex items-center gap-3 border-b border-ink-700 px-4 py-2">
+      <div className="flex items-center gap-2 border-b border-ink-700 px-3 py-2">
         <FadeGhost pose={pose} pixel={2} particles={false} />
-        <div className="flex-1">
-          <div className="font-pixel text-zinc-50">Fade</div>
-          <div className="text-[11px] text-zinc-500">{send.isPending ? 'thinking…' : 'proposes; you tap Apply'}</div>
-        </div>
-        <button onClick={onClose} className="grid size-10 place-items-center rounded-lg text-zinc-400 hover:bg-ink-800" aria-label="Close" data-testid="fade-close">
+        <ThreadTitle thread={thread.data ?? null} threadId={conversationId} />
+        <button onClick={() => setShowThreads((shown) => !shown)} className={clsx(iconButton, showThreads && 'bg-ink-800 text-zinc-100')} aria-label="Chats" aria-pressed={showThreads} data-testid="fade-show-threads">
+          <History className="size-5" />
+        </button>
+        <button onClick={() => openThread(null)} className={iconButton} aria-label="New chat" data-testid="fade-new-chat">
+          <MessageSquarePlus className="size-5" />
+        </button>
+        <button onClick={onClose} className={iconButton} aria-label="Close" data-testid="fade-close">
           <X className="size-5" />
         </button>
       </div>
-      <div className="scrollbar-thin flex flex-1 flex-col gap-2 overflow-y-auto p-3">
-        {messages.length === 0 && (
-          <div className="text-sm text-zinc-400">
-            Hi! Ask me to find mods, explain what a pack does, figure out why a server crashed, or set up a new server.
-          </div>
-        )}
-        {messages.map((message, index) =>
-          message.role === 'card' ? (
-            message.fresh ? (
-              <AfterReply key={index} delayMs={message.delayMs ?? 0}>
-                <CardView card={message.card} onDone={(outcome) => send.mutate(`Applied: ${outcome}`)} />
-              </AfterReply>
-            ) : (
-              <CardView key={index} card={message.card} onDone={(outcome) => send.mutate(`Applied: ${outcome}`)} />
-            )
-          ) : (
-            <div
-              key={index}
-              className={clsx(
-                'max-w-[85%] rounded-2xl px-3 py-2 text-sm',
-                message.role === 'user' ? 'self-end bg-grass-500/15 whitespace-pre-wrap text-zinc-100' : 'self-start bg-ink-800 text-zinc-200',
-              )}
-            >
-              {message.role === 'assistant' ? (
-                <>
-                  <SpookyReply content={message.content} fresh={message.fresh === true} components={replyComponents} />
-                  <div className="mt-1 flex justify-end">
-                    <CopyButton text={message.content} label="Fade's reply" testId="fade-copy" />
-                  </div>
-                </>
-              ) : (
-                message.content
-              )}
+      {showThreads ? (
+        <ThreadList currentId={conversationId} onPick={openThread} onNew={() => openThread(null)} />
+      ) : (
+        <div className="scrollbar-thin flex flex-1 flex-col gap-2 overflow-y-auto p-3">
+          {messages.length === 0 && (
+            <div className="text-sm text-zinc-400">
+              Hi! Ask me to find mods, explain what a pack does, figure out why a server crashed, or set up a new server. Stuck on a screen? Attach a screenshot and I'll take a look.
             </div>
-          ),
-        )}
-        <div ref={bottom} />
-      </div>
-      <form
-        className="flex flex-col gap-1 border-t border-ink-700 p-3"
-        onSubmit={(event) => {
-          event.preventDefault()
-          submit()
-        }}
-      >
-        <div className="flex items-end gap-2">
-          <textarea
-            ref={composer}
-            data-testid="fade-input"
-            rows={1}
-            enterKeyHint={touch ? 'enter' : 'send'}
-            className="scrollbar-thin min-h-10 flex-1 resize-none rounded-lg border border-ink-600 bg-ink-800 px-3 py-2 text-sm leading-5 text-zinc-100 outline-none placeholder:text-zinc-500 focus:border-grass-500 focus:ring-2 focus:ring-grass-500/20"
-            placeholder={touch ? 'Ask Fade…' : 'Ask Fade… (Shift+Enter for a new line)'}
-            value={draft}
-            maxLength={MAX_MESSAGE_CHARACTERS}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (enterSends(event, touch)) {
-                event.preventDefault()
-                submit()
-              }
-            }}
-          />
-          <Button variant="primary" type="submit" disabled={!draft.trim()} busy={send.isPending} aria-label="Send" data-testid="fade-send">
-            <Send className="size-4" />
-          </Button>
+          )}
+          {messages.map((message, index) =>
+            message.role === 'card' ? (
+              message.fresh ? (
+                <AfterReply key={index} delayMs={message.delayMs ?? 0}>
+                  <CardView card={message.card} onDone={applied} />
+                </AfterReply>
+              ) : (
+                <CardView key={index} card={message.card} onDone={applied} />
+              )
+            ) : (
+              <div
+                key={index}
+                className={clsx(
+                  'max-w-[85%] rounded-2xl px-3 py-2 text-sm',
+                  message.role === 'user' ? 'self-end bg-grass-500/15 whitespace-pre-wrap text-zinc-100' : 'self-start bg-ink-800 text-zinc-200',
+                )}
+              >
+                {message.role === 'assistant' ? (
+                  <>
+                    <SpookyReply content={message.content} fresh={message.fresh === true} components={replyComponents} />
+                    <div className="mt-1 flex justify-end">
+                      <CopyButton text={message.content} label="Fade's reply" testId="fade-copy" />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    {message.images && message.images.length > 0 && <Screenshots images={message.images} />}
+                    {message.content}
+                  </>
+                )}
+              </div>
+            ),
+          )}
+          <div ref={bottom} />
         </div>
-        {draft.length > MAX_MESSAGE_CHARACTERS - 200 && (
-          <div className="text-right text-[11px] text-zinc-500" data-testid="fade-counter">
-            {draft.length}/{MAX_MESSAGE_CHARACTERS}
-          </div>
-        )}
-      </form>
+      )}
+      {!showThreads && <FadeComposer busy={send.isPending} onSend={(text, images) => send.mutate({ text, images })} />}
     </div>
   )
 }

@@ -3,10 +3,11 @@
 // spins now and then. tap him and he waves ("I can help!") and opens the chat.
 // when he drives the app he leaves the corner, floats to each thing, spins,
 // uses it, and floats home. with the ai switched off he is not here at all.
+// a `?thread=<id>` link opens the chat straight onto that thread.
 
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { fadeApi } from '../../fadeApi'
 import { drive, type DriveStep } from '../../fadeDrive'
 import FadeChat from './FadeChat'
@@ -35,7 +36,22 @@ export default function FadeCorner() {
   const [bubble, setBubble] = useState<string | null>(null)
   const [position, setPosition] = useState({ x: -200, y: -200 })
   const [driving, setDriving] = useState(false)
+  const [linkedThread, setLinkedThread] = useState<string | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
   const drift = useRef(0)
+
+  // a thread link opens the chat on that thread once, then leaves the address clean
+  const threadParameter = searchParams.get('thread')
+  useEffect(() => {
+    if (!threadParameter || !status.data?.enabled) return
+    setLinkedThread(threadParameter)
+    setOpen(true)
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      next.delete('thread')
+      return next
+    }, { replace: true })
+  }, [threadParameter, status.data?.enabled, setSearchParams])
 
   const size = () => ({ width: ghost.current?.offsetWidth ?? 66, height: ghost.current?.offsetHeight ?? 60 })
   const goHome = useCallback(() => {
@@ -165,7 +181,17 @@ export default function FadeCorner() {
           <FadeGhost pose={pose} pixel={3} motion={motion} />
         </button>
       )}
-      {open && <FadeChat onClose={() => setOpen(false)} onDrive={runSteps} onFace={setPose} />}
+      {open && (
+        <FadeChat
+          onClose={() => {
+            setOpen(false)
+            setLinkedThread(null)
+          }}
+          onDrive={runSteps}
+          onFace={setPose}
+          initialThread={linkedThread}
+        />
+      )}
     </>
   )
 }

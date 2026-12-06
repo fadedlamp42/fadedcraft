@@ -30,10 +30,13 @@ mod fade_code;
 mod fade_dsml;
 mod fade_flow;
 mod fade_history;
+mod fade_images;
 mod fade_mods;
 mod fade_performance;
+mod fade_routes;
 mod fade_players;
 mod fade_servers;
+mod fade_threads;
 mod fade_tools;
 mod fade_web;
 mod fade_world;
@@ -139,6 +142,7 @@ async fn main() -> anyhow::Result<()> {
     backups::spawn_scheduler(state.clone());
     sleep::resume_sleepers(&state).await;
     sleep::spawn_supervisor(state.clone());
+    fade_threads::name_untitled(state.clone());
 
     let web = ServeDir::new(&config.web_directory).fallback(ServeFile::new(config.web_directory.join("index.html")));
     let app = Router::new()
@@ -150,7 +154,8 @@ async fn main() -> anyhow::Result<()> {
         .merge(api_presets::routes())
         .merge(bundles::routes())
         .merge(summary::routes())
-        .merge(fade::routes())
+        .merge(fade_routes::routes())
+        .merge(fade_threads::routes())
         .fallback_service(web)
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())

@@ -8,6 +8,7 @@ repository = "https://github.com/fadedlamp42/fadedcraft"
 
 [dependencies]
 anyhow = "1"
+base64 = "0.22"
 axum = { version = "0.8", features = ["macros"] }
 bollard = "0.18"
 chrono = { version = "0.4", features = ["serde"] }

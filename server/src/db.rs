@@ -56,6 +56,7 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("servers", "wake_seconds", "REAL"),
     ("packs", "hint_memory", "TEXT"),
     ("packs", "hint_java_tag", "TEXT"),
+    ("fade_messages", "images", "TEXT"),
 ];
 
 const ADDED_TABLES: &str = "
@@ -75,6 +76,14 @@ CREATE TABLE IF NOT EXISTS config_edits (
 ";
 
 fn migrate(connection: &Connection) -> rusqlite::Result<()> {
+    // tables first: a column added to a table that a fresh database has not created yet would fail
+    connection.execute_batch(ADDED_TABLES)?;
+    connection.execute_batch(crate::bundles::TABLES)?;
+    connection.execute_batch(crate::db_presets::TABLES)?;
+    connection.execute_batch(crate::db_overrides::TABLES)?;
+    connection.execute_batch(crate::fade::TABLES)?;
+    connection.execute_batch(crate::fade_history::TABLES)?;
+    connection.execute_batch(crate::fade_threads::TABLES)?;
     for (table, column, definition) in ADDED_COLUMNS {
         let present: bool = connection
             .prepare(&format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1"))?
@@ -83,12 +92,7 @@ fn migrate(connection: &Connection) -> rusqlite::Result<()> {
             connection.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"))?;
         }
     }
-    connection.execute_batch(ADDED_TABLES)?;
-    connection.execute_batch(crate::bundles::TABLES)?;
-    connection.execute_batch(crate::db_presets::TABLES)?;
-    connection.execute_batch(crate::db_overrides::TABLES)?;
-    connection.execute_batch(crate::fade::TABLES)?;
-    connection.execute_batch(crate::fade_history::TABLES)
+    Ok(())
 }
 
 #[derive(Clone)]
