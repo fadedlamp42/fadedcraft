@@ -17,6 +17,7 @@ mod client_assets;
 mod client_check;
 mod client_stage;
 mod config;
+mod config_pending;
 mod db;
 mod db_servers;
 mod diagnose;
@@ -26,10 +27,12 @@ mod diagnose_rules;
 mod docker;
 mod error;
 mod fade;
+mod fade_apply;
 mod fade_code;
 mod fade_dsml;
 mod fade_flow;
 mod fade_history;
+mod fade_skills;
 mod fade_images;
 mod fade_mods;
 mod fade_performance;
@@ -44,6 +47,7 @@ mod files;
 mod hosting;
 mod import;
 mod lifecycle;
+mod mcp;
 mod loaders;
 mod model;
 mod modrinth;
@@ -156,6 +160,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(summary::routes())
         .merge(fade_routes::routes())
         .merge(fade_threads::routes())
+        .nest_service("/mcp", mcp::service(state.clone())?)
         .fallback_service(web)
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())

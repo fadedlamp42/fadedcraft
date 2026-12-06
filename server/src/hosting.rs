@@ -233,6 +233,10 @@ impl Hosting {
         std::fs::write(&properties_path, properties.render()).map_err(|error| AppError::Internal(error.into()))?;
         std::fs::write(data_directory.join("eula.txt"), "eula=true\n").map_err(|error| AppError::Internal(error.into()))?;
         let has_pack = server.pack_id.is_some() && server.loader.takes_mods() && data_directory.join("pack.mrpack").exists();
+        // config key changes asked for while it ran, written now that its mods saved their own settings
+        for line in crate::config_pending::write_queued(&self.database, &server.id, &data_directory) {
+            self.note(&server.id, line).await;
+        }
         let kept_files = self.database.edited_config_paths(&server.id).unwrap_or_default();
         docker::disown_kept_files(&data_directory, &kept_files).map_err(|error| AppError::Internal(error.into()))?;
         let environment = docker::environment(server, has_pack, &kept_files);

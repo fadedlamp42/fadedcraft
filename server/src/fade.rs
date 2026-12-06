@@ -87,28 +87,11 @@ Pack version panel on the server page, which previews a move on a copy of the wo
 For questions about how fadedcraft, Minecraft hosting, mods, packs, versions or loaders work, answer from the guide below in your own \
 short words, and say where in the app to tap. If the guide does not cover it, say you are not sure rather than guessing.";
 
-/// how the app works, for Fade to explain: the written guide plus the app's own glossary
-const GUIDE: &str = include_str!("fade_guide.md");
-/// the ui's glossary, read at build time so Fade and the tooltips can never disagree
-const GLOSSARY_SOURCE: &str = include_str!("../../web/src/glossary.ts");
-
-/// "term: short long" lines from web/src/glossary.ts
-pub fn glossary_lines(source: &str) -> Vec<String> {
-    let entry = regex::Regex::new(r"term: '((?:[^'\\]|\\.)*)',\s*short:\s*'((?:[^'\\]|\\.)*)'(?:,\s*long:\s*'((?:[^'\\]|\\.)*)')?").expect("pattern");
-    let plain = |text: &str| text.replace("\\u2019", "'").replace("\\'", "'");
-    entry
-        .captures_iter(source)
-        .map(|found| {
-            let long = found.get(3).map(|long| format!(" {}", plain(long.as_str()))).unwrap_or_default();
-            format!("- **{}**: {}{long}", plain(&found[1]), plain(&found[2]))
-        })
-        .collect()
-}
-
-/// the system prompt's fixed part; it never changes between requests, so deepseek's cache serves it nearly free
+/// the system prompt's fixed part: persona plus every skill (fade_skills); it never changes between requests,
+/// so deepseek's cache serves it nearly free
 fn instructions() -> &'static str {
     static TEXT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    TEXT.get_or_init(|| format!("{PERSONALITY}\n\n{GUIDE}\n{}", glossary_lines(GLOSSARY_SOURCE).join("\n")))
+    TEXT.get_or_init(|| format!("{PERSONALITY}\n\n# How fadedcraft works\n\n{}", crate::fade_skills::for_prompt()))
 }
 
 // ---- settings and spending ----
@@ -413,13 +396,14 @@ mod tests {
 
     #[test]
     fn fade_knows_every_word_the_app_explains() {
-        let terms = GLOSSARY_SOURCE.matches("term: '").count();
-        let lines = glossary_lines(GLOSSARY_SOURCE);
+        let source = include_str!("../../web/src/glossary.ts");
+        let terms = source.matches("term: '").count();
+        let lines = crate::fade_skills::glossary_lines(source);
         assert_eq!(lines.len(), terms, "every glossary entry must reach Fade");
         assert!(lines.iter().any(|line| line.starts_with("- **Mod loader**:") && line.contains("NeoForge is the modern continuation")));
         assert!(!lines.iter().any(|line| line.contains("\\u2019")), "escapes are made plain");
         let text = instructions();
-        for topic in ["## Hosting servers", "## Moving a world", "## Packs, versions and loaders", "Bundles", "Join addresses", "## Backups"] {
+        for topic in ["## Hosting servers", "## Moving a world", "## Packs, versions and loaders", "Bundles", "Join addresses", "## Backups", "## A player's game crashes", "- **Mod loader**:"] {
             assert!(text.contains(topic), "the guide covers {topic}");
         }
     }

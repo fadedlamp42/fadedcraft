@@ -181,7 +181,9 @@ struct KeysBody {
     changes: Vec<(String, String)>,
 }
 
-/// change named settings in a config file, leaving every other line alone; saved with undo history
+/// change named settings in a config file, leaving every other line alone; saved with undo history.
+/// while the server runs the change waits for its next start (`config_pending`): a mod that writes its
+/// settings back on shutdown would otherwise undo it on the very restart meant to apply it
 async fn set_file_keys(State(state): State<AppState>, Path(id): Path<String>, Json(body): Json<KeysBody>) -> AppResult<Json<Value>> {
     let server = find(&state, &id)?;
     if body.changes.is_empty() {
@@ -189,11 +191,20 @@ async fn set_file_keys(State(state): State<AppState>, Path(id): Path<String>, Js
     }
     let directory = state.hosting.data_directory(&id);
     let text = files::read(&directory, &body.path)?;
+    // checked now either way, so a change that cannot apply is refused while the person is still here
     let changed = crate::config_keys::set(&text, &body.changes).map_err(AppError::BadRequest)?;
+    let keys = body.changes.iter().map(|(key, value)| format!("{key} = {value}")).collect::<Vec<_>>().join(", ");
+    if state.hosting.is_running(&server.id).await {
+        crate::config_pending::queue(&state.database, &id, &body.path, &body.changes)?;
+        let outcome = format!(
+            "{} is running, so {keys} will be written into {} when it next starts (after its mods saved their own settings on shutdown); restart it to apply",
+            server.name, body.path
+        );
+        return Ok(Json(json!({ "saved": false, "queued": true, "restart_needed": true, "changes": body.changes, "outcome": outcome })));
+    }
     let before = files::write(&directory, &body.path, &changed)?;
     state.database.record_config_edit(&id, &body.path, before.as_deref(), &changed)?;
-    let running = state.hosting.is_running(&server.id).await;
-    Ok(Json(json!({ "saved": true, "restart_needed": running, "changes": body.changes })))
+    Ok(Json(json!({ "saved": true, "queued": false, "restart_needed": false, "changes": body.changes, "outcome": format!("wrote {keys} into {}", body.path) })))
 }
 
 async fn file_history(State(state): State<AppState>, Path(id): Path<String>, Query(query): Query<PathQuery>) -> AppResult<Json<Value>> {

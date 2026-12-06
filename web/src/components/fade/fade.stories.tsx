@@ -261,7 +261,7 @@ const tamingLag: FadeTurn = {
 }
 
 export const HeTamesLagWithAConfigChange = meta.story({
-  parameters: { api: { 'POST /api/fade/chat': tamingLag, 'POST /api/servers/s3/files/keys': { saved: true, restart_needed: true } } },
+  parameters: { api: { 'POST /api/fade/chat': tamingLag, 'POST /api/servers/s3/files/keys': { saved: false, queued: true, restart_needed: true, outcome: 'queued' } } },
   render: () => <FadeChat onClose={() => {}} />,
   play: async ({ canvasElement }) => {
     localStorage.removeItem('fade-conversation')
@@ -273,6 +273,11 @@ export const HeTamesLagWithAConfigChange = meta.story({
     await expect(within(card).getByTestId('config-change')).toHaveTextContent('maxGenerationRequestDistance: 4096 → 1024')
     await userEvent.click(within(card).getByTestId('fade-apply'))
     await waitFor(() => expect(requests.find((request) => request.path === '/api/servers/s3/files/keys')?.body).toEqual({ path: 'config/DistantHorizons.toml', changes: [['maxGenerationRequestDistance', '1024'], ['threadRunTimeRatio', '"0.5"']] }))
+    // a running server's change waits for its next start, and Fade is told so
+    await waitFor(() => {
+      const applied = requests.filter((request) => request.path === '/api/fade/chat').map((request) => (request.body as { message: string }).message)
+      expect(applied.some((message) => message.startsWith('Applied: queued') && message.includes('restart it to apply'))).toBe(true)
+    })
   },
 })
 

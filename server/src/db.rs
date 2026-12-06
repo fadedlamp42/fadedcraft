@@ -84,6 +84,8 @@ fn migrate(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(crate::fade::TABLES)?;
     connection.execute_batch(crate::fade_history::TABLES)?;
     connection.execute_batch(crate::fade_threads::TABLES)?;
+    connection.execute_batch(crate::fade_apply::TABLES)?;
+    connection.execute_batch(crate::config_pending::TABLES)?;
     for (table, column, definition) in ADDED_COLUMNS {
         let present: bool = connection
             .prepare(&format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1"))?

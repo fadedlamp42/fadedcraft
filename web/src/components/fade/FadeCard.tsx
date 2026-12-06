@@ -89,7 +89,10 @@ export function CardView({ card, onDone }: { card: FadeCard; onDone?: (outcome: 
       }
       if (card.kind === 'config_change') {
         const result = await api.setFileKeys(card.server_id, card.path, card.changes.map(([key, , to]) => [key, to]))
-        return `changed ${card.changes.map(([key, from, to]) => `${key} ${from} -> ${to}`).join(', ')} in ${card.path}${result.restart_needed ? `; ${card.server_name} needs a restart to use it` : ''}`
+        const changes = card.changes.map(([key, from, to]) => `${key} ${from} -> ${to}`).join(', ')
+        // while it runs the change waits for the next start, so a mod saving its settings on shutdown cannot undo it
+        if (result.queued) return `queued ${changes} in ${card.path}: it is written when ${card.server_name} next starts, so restart it to apply`
+        return `changed ${changes} in ${card.path}`
       }
       if (card.kind === 'command') {
         const result = await api.command(card.server_id, card.command)
