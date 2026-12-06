@@ -65,6 +65,7 @@ mod ping;
 mod players;
 mod properties;
 mod resolve;
+mod server_only;
 mod sleep;
 mod state;
 mod summary;
@@ -160,6 +161,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(summary::routes())
         .merge(fade_routes::routes())
         .merge(fade_threads::routes())
+        .merge(server_only::routes())
         .nest_service("/mcp", mcp::service(state.clone())?)
         .fallback_service(web)
         .layer(CorsLayer::permissive())

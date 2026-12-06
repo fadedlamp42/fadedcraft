@@ -16,6 +16,7 @@ import { useOpenMod } from '../components/ModDrawer'
 import ProposalView from '../components/ProposalView'
 import Retarget from '../components/Retarget'
 import PlacementPicker from '../components/PlacementPicker'
+import ServerOnlySuggestions from '../components/ServerOnlySuggestions'
 import VersionPicker from '../components/VersionPicker'
 import { Badge, Button, Card, ClientBadge, LoaderBadge, ModIcon, SideBadges, VerificationBadge, useToast } from '../ui'
 import { ClientCheckPanel } from '../components/ClientCheckPanel'
@@ -292,6 +293,7 @@ export default function PackDetail() {
         ))}
       </div>
 
+      {tab === 'mods' && isLatest && <ServerOnlySuggestions packId={id} revision={number} onChanged={refresh} />}
       {tab === 'mods' && (
         <Card className="divide-y divide-ink-700">
           {lockfile.mods.length === 0 && (

@@ -6,6 +6,7 @@ description: "Where each mod runs (both sides, server only, clients only), wheth
 ## Where mods run, and whether players can get in
 
 - Every mod in a pack runs on both sides, the server only, or clients only (get_pack shows "runs" when it is not both). propose_pack_change's `placements` changes it. Server only keeps a mod off players' computers: their .mrpack download and the client check leave it out. Use it for mods that only do server work (C2ME, world generation and structure mods); never for anything players see, hold or hear.
+- suggest_server_only lists the mods a pack puts on players' computers although their authors say only the server needs them (the pack page shows the same list). A label is only a claim: propose the moves as one placements change, then propose_verify, and call it done only when the new revision's client_check says players_can_join. If it fails, the crash names the mod a client needs; put that one back on both sides and test again.
 - "Optional" on a mod's Modrinth page is not server only: launchers install optional mods. Aged's C2ME was optional on clients and broke every join there (Distant Horizons resized its threads to match it).
 - A pre-flight has two halves. `boots` is the server's. `client_check` is whether a real client with the pack got in: `players_can_join` false means nobody can play that revision, whatever `boots` says. Never say a client joined unless `players_can_join` is true.
 

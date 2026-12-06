@@ -264,6 +264,15 @@ export interface Edit {
 /** where a mod in a pack runs; server_only keeps it off players' machines */
 export type Placement = 'both' | 'server_only' | 'client_only'
 
+/** a mod that could stay off players' computers, by its author's label */
+export interface ServerOnlyCandidate {
+  project_id: string
+  slug: string
+  title: string
+  label: 'server only' | 'optional on clients'
+  why: string
+}
+
 /** how a lockfile entry's sides read as a placement (mirrors `placement.rs`) */
 export const placementOf = (mod: { client_side: string; server_side: string }): Placement =>
   mod.client_side === 'unsupported' ? 'server_only' : mod.server_side === 'unsupported' ? 'client_only' : 'both'
@@ -517,6 +526,8 @@ export const api = {
   targets: () => request<Targets>('/api/meta/targets'),
   projectPage: (id: string) => request<ProjectPage>(`/api/mods/${id}/page`),
   fit: (id: string, pack: string) => request<Fit>(`/api/mods/${id}/fit?pack=${pack}`),
+  /** mods on both sides whose authors say only the server needs them (server_only.rs) */
+  serverOnly: (id: string, number: number) => request<{ revision: number; candidates: ServerOnlyCandidate[] }>(`/api/packs/${id}/revisions/${number}/server-only`),
   verifyWith: (id: string, number: number, autofix: boolean) =>
     post<{ started: boolean; server_id: string }>(`/api/packs/${id}/revisions/${number}/verify`, { autofix }),
   fixRevision: (id: string, number: number, action: FixAction) =>

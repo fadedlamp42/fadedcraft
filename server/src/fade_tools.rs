@@ -52,6 +52,7 @@ fn tool_definitions(code_reading: bool, web_search: bool) -> Value {
         tools.extend(crate::fade_world::definitions());
         tools.extend(crate::fade_mods::definitions());
         tools.extend(crate::fade_performance::definitions());
+        tools.extend(crate::server_only::definitions());
         if code_reading {
             tools.extend(crate::fade_code::definitions());
         }
@@ -219,6 +220,9 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
     }
     if crate::fade_code::handles(name) {
         return crate::fade_code::run(state, name, arguments).await;
+    }
+    if crate::server_only::handles(name) {
+        return crate::server_only::run(state, arguments).await;
     }
     let result = match name {
         "list_packs" => list_packs(state),
