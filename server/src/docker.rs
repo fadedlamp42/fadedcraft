@@ -49,7 +49,13 @@ pub fn container_name(server_id: &str) -> String {
 /// fadedcraft writes server.properties itself (properties.rs), so itzg is
 /// told to leave it alone; RCON_PASSWORD matches the file so `rcon-cli`
 /// inside the container can type into the console.
-pub fn environment(server: &Server, has_pack: bool) -> Vec<String> {
+///
+/// `kept_files` are config files someone changed on this server through
+/// fadedcraft: the pack's copies of them (its .mrpack overrides) are not laid
+/// over them again. itzg re-applies overrides at every start, which put
+/// Aged's Distant Horizons settings back to the pack's 4096-chunk generation
+/// distance on the next boot after they were changed (12-05).
+pub fn environment(server: &Server, has_pack: bool, kept_files: &[String]) -> Vec<String> {
     let mut variables = vec![
         "EULA=TRUE".to_string(),
         format!("VERSION={}", server.game_version),
@@ -67,6 +73,9 @@ pub fn environment(server: &Server, has_pack: bool) -> Vec<String> {
         variables.push("MODRINTH_MODPACK=/data/pack.mrpack".into());
         // never ask modrinth to swap our pinned files for newer ones
         variables.push("MODRINTH_DEFAULT_VERSION_TYPE=release".into());
+        if !kept_files.is_empty() {
+            variables.push(format!("MODRINTH_OVERRIDES_EXCLUSIONS={}", kept_files.join(",")));
+        }
     } else {
         variables.push(format!("TYPE={}", server.loader.server_type()));
     }

@@ -233,7 +233,8 @@ impl Hosting {
         std::fs::write(&properties_path, properties.render()).map_err(|error| AppError::Internal(error.into()))?;
         std::fs::write(data_directory.join("eula.txt"), "eula=true\n").map_err(|error| AppError::Internal(error.into()))?;
         let has_pack = server.pack_id.is_some() && server.loader.takes_mods() && data_directory.join("pack.mrpack").exists();
-        let environment = docker::environment(server, has_pack);
+        let kept_files = self.database.edited_config_paths(&server.id).unwrap_or_default();
+        let environment = docker::environment(server, has_pack, &kept_files);
         docker::remove(&self.docker, &server.id).await.map_err(AppError::Internal)?;
         docker::create(&self.docker, server, &data_directory, environment).await.map_err(AppError::Internal)?;
         docker::start(&self.docker, &server.id).await.map_err(AppError::Internal)?;
