@@ -25,7 +25,7 @@ use rmcp::model::{
     ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
 };
 use rmcp::service::RequestContext;
-use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
+use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{json, Map, Value};
@@ -232,13 +232,16 @@ impl ServerHandler for FadedcraftMcp {
     }
 }
 
-/// the `/mcp` service: skills written out for the catalog, one handler per session
-pub fn service(state: AppState) -> anyhow::Result<StreamableHttpService<FadedcraftMcp, LocalSessionManager>> {
+/// the `/mcp` service: skills written out for the catalog, and no sessions at all.
+/// every request stands alone, so nothing can expire: with rmcp's in-memory sessions, a client that sat
+/// idle for a few minutes (or outlived a fadedcraft restart) got "Session not found" on every call and
+/// never reconnected (12-06). the handler keeps no per-session state, so nothing is lost.
+pub fn service(state: AppState) -> anyhow::Result<StreamableHttpService<FadedcraftMcp, NeverSessionManager>> {
     let root = crate::fade_skills::write_to(&state.config.data_directory.join("skills"))?;
     let skills = Arc::new(SkillCatalog::from_dir(&root).map_err(|error| anyhow::anyhow!("skills: {error}"))?);
     // reached by tailnet and home-network addresses, so the loopback-only host check is off (the http api has no host check either)
-    let config = StreamableHttpServerConfig::default().disable_allowed_hosts();
-    Ok(StreamableHttpService::new(move || Ok(FadedcraftMcp { state: state.clone(), skills: skills.clone() }), Arc::new(LocalSessionManager::default()), config))
+    let config = StreamableHttpServerConfig::default().disable_allowed_hosts().with_legacy_session_mode(false).with_json_response(true);
+    Ok(StreamableHttpService::new(move || Ok(FadedcraftMcp { state: state.clone(), skills: skills.clone() }), Arc::new(NeverSessionManager::default()), config))
 }
 
 #[cfg(test)]
