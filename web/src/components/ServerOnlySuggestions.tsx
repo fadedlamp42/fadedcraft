@@ -16,10 +16,11 @@ export default function ServerOnlySuggestions({ packId, revision, onChanged }: {
   const toast = useToast()
   const suggestions = useQuery({ queryKey: ['server-only', packId, revision], queryFn: () => api.serverOnly(packId, revision), staleTime: 5 * 60_000 })
   const [open, setOpen] = useState(false)
-  // every suggestion starts ticked; the person unticks what they want to keep on clients
-  const [unticked, setUnticked] = useState<Set<string>>(new Set())
+  // author-labeled server-only mods start ticked, "optional on clients" ones unticked; the person flips either
+  const [flipped, setFlipped] = useState<Set<string>>(new Set())
   const candidates = suggestions.data?.candidates ?? []
-  const chosen = new Set(candidates.map((candidate) => candidate.project_id).filter((projectId) => !unticked.has(projectId)))
+  const chosen = new Set(candidates.filter((candidate) => candidate.suggested !== flipped.has(candidate.project_id)).map((candidate) => candidate.project_id))
+  const suggestedCount = candidates.filter((candidate) => candidate.suggested).length
   const move = useMutation({
     mutationFn: async () => {
       const placements = Object.fromEntries([...chosen].map((projectId) => [projectId, 'server_only' as const]))
@@ -43,14 +44,16 @@ export default function ServerOnlySuggestions({ packId, revision, onChanged }: {
       <button className="flex min-h-11 items-center gap-2 text-left" onClick={() => setOpen((shown) => !shown)} data-testid="server-only-toggle" aria-expanded={open}>
         <ServerCog className="size-4 shrink-0 text-sky-300" />
         <span className="flex-1 text-sm text-zinc-200">
-          {candidates.length} mod{candidates.length === 1 ? '' : 's'} could stay off players' computers
+          {suggestedCount > 0
+            ? `${suggestedCount} mod${suggestedCount === 1 ? '' : 's'} could stay off players' computers`
+            : `${candidates.length} mod${candidates.length === 1 ? '' : 's'} might stay off players' computers`}
         </span>
         <span className="text-xs text-zinc-400">{open ? 'Hide' : 'Review'}</span>
       </button>
       {open && (
         <>
           <p className="text-xs text-zinc-400">
-            Their authors say only the server needs them. Server only means smaller downloads and fewer ways for a player's game to crash. Pick which to move: they go into one new revision, which is tested right away with a real client joining.
+            Their authors say players don't need them. Server only means smaller downloads and fewer ways for a player's game to crash. The ticked ones are labeled server only by their authors; the others are "optional", which often still adds something on players' computers. They go into one new revision, which is tested right away with a real client joining.
           </p>
           <div className="flex flex-col divide-y divide-ink-700">
             {candidates.map((candidate) => (
@@ -59,10 +62,10 @@ export default function ServerOnlySuggestions({ packId, revision, onChanged }: {
                   type="checkbox"
                   className="mt-1 size-4"
                   checked={chosen.has(candidate.project_id)}
-                  onChange={(event) =>
-                    setUnticked((current) => {
+                  onChange={() =>
+                    setFlipped((current) => {
                       const next = new Set(current)
-                      if (event.target.checked) next.delete(candidate.project_id)
+                      if (next.has(candidate.project_id)) next.delete(candidate.project_id)
                       else next.add(candidate.project_id)
                       return next
                     })

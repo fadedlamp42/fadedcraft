@@ -20,6 +20,9 @@ use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
 use crate::fade_tools::Outcome;
+use std::collections::BTreeSet;
+
+use crate::dependencies::Graph;
 use crate::model::{Lockfile, SideSupport};
 use crate::modrinth::Project;
 use crate::placement::Placement;
@@ -30,43 +33,59 @@ pub struct Candidate {
     pub project_id: String,
     pub slug: String,
     pub title: String,
-    /// "server only" when the author says clients cannot use it; "optional on clients" when they say clients do not need it
+    /// "server only" when the author says clients cannot use it; "optional on clients" when they say clients can do without it
     pub label: String,
     pub why: String,
+    /// ticked on the pack page: only author-labeled server-only mods. "optional" often still does something
+    /// on players' computers (a hud, voice, performance, far scenery), so those are listed unticked
+    pub suggested: bool,
 }
 
+const SERVER_ONLY_WHY: &str = "its author says it does nothing on players' computers";
+const OPTIONAL_WHY: &str = "its author says players' games run without it, but it may still add something there (a hud, voice, visuals, performance); move it only if you know it is server work";
+
 /// mods placed on both sides whose authors say clients do not need them, author-labeled server-only first.
-/// a mod another client-side mod in the pack needs stays out: moving it would break that mod.
-pub fn candidates(lockfile: &Lockfile, projects: &[Project]) -> Vec<Candidate> {
+/// a mod that something staying on players' computers requires (by the pinned builds' own dependencies) is
+/// left out, since moving it would break that mod; that is checked again after each one left out.
+pub fn candidates(lockfile: &Lockfile, projects: &[Project], graph: &Graph) -> Vec<Candidate> {
     let label_of = |project_id: &str| projects.iter().find(|project| project.id == project_id);
-    // mods that stay on players' computers: anything they pulled in as a dependency must stay too
-    let stays_on_clients: std::collections::HashSet<&str> = lockfile
+    let mut moving: BTreeSet<String> = lockfile
         .mods
         .iter()
-        .filter(|entry| entry.client_side != SideSupport::Unsupported)
-        .filter(|entry| label_of(&entry.project_id).is_none_or(|project| project.client_side == "required"))
-        .map(|entry| entry.project_id.as_str())
+        .filter(|entry| Placement::of(entry) == Placement::Both)
+        .filter(|entry| label_of(&entry.project_id).is_some_and(|project| project.server_side != "unsupported" && matches!(project.client_side.as_str(), "unsupported" | "optional")))
+        .map(|entry| entry.project_id.clone())
         .collect();
-    let needed_by_clients = |entry: &crate::model::PackMod| entry.required_by.as_deref().is_some_and(|parent| stays_on_clients.contains(parent));
-    let mut found: Vec<(u8, Candidate)> = lockfile
+    let stays_on_clients = |project_id: &str, moving: &BTreeSet<String>| {
+        !moving.contains(project_id) && lockfile.mods.iter().any(|entry| entry.project_id == project_id && entry.client_side != SideSupport::Unsupported)
+    };
+    loop {
+        let needed: Vec<String> = moving.iter().filter(|id| graph.dependents(id).iter().any(|dependent| stays_on_clients(dependent, &moving))).cloned().collect();
+        if needed.is_empty() {
+            break;
+        }
+        for id in needed {
+            moving.remove(&id);
+        }
+    }
+    let mut found: Vec<Candidate> = lockfile
         .mods
         .iter()
-        .filter(|entry| Placement::of(entry) == Placement::Both && !needed_by_clients(entry))
+        .filter(|entry| moving.contains(&entry.project_id))
         .filter_map(|entry| {
-            let project = label_of(&entry.project_id)?;
-            if project.server_side == "unsupported" {
-                return None;
-            }
-            let (rank, label, why) = match project.client_side.as_str() {
-                "unsupported" => (0, "server only", "its author says it does nothing on players' computers"),
-                "optional" => (1, "optional on clients", "its author says players do not need it; it only does work on the server"),
-                _ => return None,
-            };
-            Some((rank, Candidate { project_id: entry.project_id.clone(), slug: entry.slug.clone(), title: entry.title.clone(), label: label.into(), why: why.into() }))
+            let server_only = label_of(&entry.project_id)?.client_side == "unsupported";
+            Some(Candidate {
+                project_id: entry.project_id.clone(),
+                slug: entry.slug.clone(),
+                title: entry.title.clone(),
+                label: if server_only { "server only" } else { "optional on clients" }.into(),
+                why: if server_only { SERVER_ONLY_WHY } else { OPTIONAL_WHY }.into(),
+                suggested: server_only,
+            })
         })
         .collect();
-    found.sort_by(|(rank_a, a), (rank_b, b)| rank_a.cmp(rank_b).then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())));
-    found.into_iter().map(|(_, candidate)| candidate).collect()
+    found.sort_by(|a, b| b.suggested.cmp(&a.suggested).then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())));
+    found
 }
 
 /// the suggestions for one revision (the newest when `number` is None)
@@ -78,7 +97,8 @@ pub async fn for_revision(state: &AppState, pack_id: &str, number: Option<i64>) 
     .ok_or_else(|| AppError::NotFound("no such pack revision".into()))?;
     let ids: Vec<String> = revision.lockfile.mods.iter().filter(|entry| Placement::of(entry) == Placement::Both).map(|entry| entry.project_id.clone()).collect();
     let projects = state.modrinth.projects(&ids).await?;
-    Ok((revision.number, candidates(&revision.lockfile, &projects)))
+    let graph = crate::dependencies::graph(state, &revision.lockfile).await?;
+    Ok((revision.number, candidates(&revision.lockfile, &projects, &graph)))
 }
 
 pub fn routes() -> Router<AppState> {
@@ -95,7 +115,7 @@ async fn route(State(state): State<AppState>, Path((id, number)): Path<(String, 
 pub fn definitions() -> Vec<Value> {
     vec![json!({ "type": "function", "function": {
         "name": "suggest_server_only",
-        "description": "Mods in a pack that run on players' computers although their authors say only the server needs them. Moving them server only (propose_pack_change placements) means smaller downloads and fewer client crashes, but a label is only a claim: after the change, propose_verify, and only call it done when get_pack's client_check says players_can_join. Never move anything players see, hold or hear.",
+        "description": "Mods in a pack that run on players' computers although their authors say only the server needs them. Only the ones with suggested true are labeled server only by their authors; \"optional on clients\" often still does something players see or use (a hud, voice chat, far scenery, performance), so never move those without the person saying so. Mods that something staying on clients requires are already left out. Moving them server only (propose_pack_change placements) means smaller downloads and fewer client crashes, but a label is only a claim: after the change, propose_verify, and only call it done when get_pack's client_check says players_can_join. Never move anything players see, hold or hear.",
         "parameters": { "type": "object", "properties": {
             "pack_id": { "type": "string", "description": "pack id" },
             "revision": { "type": "integer", "description": "optional revision; the newest when left out" } }, "required": ["pack_id"] } } })]
@@ -138,26 +158,28 @@ mod tests {
     }
 
     #[test]
-    fn author_labels_suggest_and_placements_already_made_are_left_alone() {
+    fn author_labels_suggest_and_what_clients_need_stays() {
         use SideSupport::{Required, Unsupported};
         let lockfile = Lockfile {
             game_version: "1.20.1".into(), loader: Loader::Fabric, loader_version: None, extra_files: vec![],
             mods: vec![
-                entry("chunky", Required, Required, None),        // author: server only
-                entry("c2me", Unsupported, Required, None),       // already server only
-                entry("structures", Required, Required, None),    // author: optional on clients
-                entry("sodium", Required, Unsupported, None),     // clients only
-                entry("jei", Required, Required, None),           // needed on both
-                entry("lib", Required, Required, Some("jei")),    // optional label, but jei on clients needs it
+                entry("chunky", Required, Required, None),     // author: server only
+                entry("c2me", Unsupported, Required, None),    // already server only
+                entry("structures", Required, Required, None), // author: optional on clients
+                entry("sodium", Required, Unsupported, None),  // clients only
+                entry("jei", Required, Required, None),        // needed on both
+                entry("lib", Required, Required, None),        // optional label, but jei needs it
+                entry("deeplib", Required, Required, None),    // optional label, needed by lib, which jei needs
             ],
         };
         let projects = vec![
             project("chunky", "unsupported", "required"), project("c2me", "optional", "required"), project("structures", "optional", "required"),
-            project("sodium", "required", "unsupported"), project("jei", "required", "required"), project("lib", "optional", "required"),
+            project("sodium", "required", "unsupported"), project("jei", "required", "required"), project("lib", "optional", "required"), project("deeplib", "optional", "required"),
         ];
-        let found = candidates(&lockfile, &projects);
+        let graph = Graph::new(&lockfile, vec![("jei".to_string(), vec!["lib".to_string()]), ("lib".to_string(), vec!["deeplib".to_string()])]);
+        let found = candidates(&lockfile, &projects, &graph);
         let ids: Vec<&str> = found.iter().map(|candidate| candidate.project_id.as_str()).collect();
-        assert_eq!(ids, ["chunky", "structures"], "server-only labels first; placed, client-only, needed and depended-on mods stay");
-        assert_eq!(found[0].label, "server only");
+        assert_eq!(ids, ["chunky", "structures"], "server-only labels first; placed, client-only, needed and needed-through-a-library mods stay");
+        assert!(found[0].suggested && !found[1].suggested, "only author server-only labels are ticked");
     }
 }

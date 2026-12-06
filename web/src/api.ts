@@ -271,6 +271,8 @@ export interface ServerOnlyCandidate {
   title: string
   label: 'server only' | 'optional on clients'
   why: string
+  /** ticked by default: only author-labeled server-only mods */
+  suggested: boolean
 }
 
 /** how a lockfile entry's sides read as a placement (mirrors `placement.rs`) */

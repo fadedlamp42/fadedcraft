@@ -37,9 +37,9 @@ export const ServerOnlyAlready = meta.story({
 const suggestions = {
   revision: 22,
   candidates: [
-    { project_id: 'nVxObSbX', slug: 'chunky', title: 'Chunky', label: 'server only' as const, why: 'its author says it does nothing on players\' computers' },
-    { project_id: 'ZVzW5oNS', slug: 'yungs-better-dungeons', title: "YUNG's Better Dungeons", label: 'optional on clients' as const, why: 'its author says players do not need it; it only does work on the server' },
-    { project_id: 'fPetb5Kh', slug: 'lootr', title: 'Lootr', label: 'optional on clients' as const, why: 'its author says players do not need it; it only does work on the server' },
+    { project_id: 'nVxObSbX', slug: 'chunky', title: 'Chunky', label: 'server only' as const, why: 'its author says it does nothing on players\' computers', suggested: true },
+    { project_id: 'ZVzW5oNS', slug: 'yungs-better-desert-temples', title: "YUNG's Better Desert Temples", label: 'server only' as const, why: 'its author says it does nothing on players\' computers', suggested: true },
+    { project_id: 'gl30uZvp', slug: 'simple-voice-chat', title: 'Simple Voice Chat', label: 'optional on clients' as const, why: 'may still add something on players\' computers', suggested: false },
   ],
 }
 
@@ -54,15 +54,17 @@ export const SuggestionsBecomeOneTestedRevision = meta.story({
   render: () => <ServerOnlySuggestions packId="p1" revision={22} onChanged={() => {}} />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await userEvent.click(await canvas.findByText("3 mods could stay off players' computers"))
-    // Lootr's chests are something players see: untick it and keep it on both sides
-    await userEvent.click(within(canvas.getByTestId('server-only-lootr')).getByRole('checkbox'))
+    await userEvent.click(await canvas.findByText("2 mods could stay off players' computers"))
+    // an "optional" label starts unticked: voice chat is something players use
+    await expect(within(canvas.getByTestId('server-only-simple-voice-chat')).getByRole('checkbox')).not.toBeChecked()
+    // the person keeps the desert temples on both sides too
+    await userEvent.click(within(canvas.getByTestId('server-only-yungs-better-desert-temples')).getByRole('checkbox'))
     const apply = canvas.getByTestId('server-only-apply')
-    await expect(apply).toHaveTextContent('Make r23 with 2 server only and test it')
+    await expect(apply).toHaveTextContent('Make r23 with 1 server only and test it')
     await userEvent.click(apply)
     await waitFor(() => expect(requests.some((request) => request.path === '/api/packs/p1/revisions/23/verify')).toBe(true))
     const commit = requests.find((request) => request.path === '/api/packs/p1/revisions')?.body as { placements: Record<string, string>; message: string }
-    await expect(commit.placements).toEqual({ nVxObSbX: 'server_only', ZVzW5oNS: 'server_only' })
+    await expect(commit.placements).toEqual({ nVxObSbX: 'server_only' })
     await expect(commit.message).toContain('the client check proves it')
     // tested exactly as changed: no autofix
     await expect(requests.find((request) => request.path.endsWith('/23/verify'))?.body).toEqual({ autofix: false })
