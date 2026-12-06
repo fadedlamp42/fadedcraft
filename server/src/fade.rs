@@ -214,17 +214,22 @@ struct Reply {
     usage: (u64, u64, u64),
 }
 
-/// `last_round`: tools stay described but may not be called, so he has to answer with what he found
+/// `last_round`: no tools are sent at all, so he has to answer in words with what he found.
+/// (describing them with tool_choice "none" made deepseek write the call as DSML text instead, 12-06)
 async fn complete(state: &AppState, messages: &[Value], last_round: bool) -> anyhow::Result<Reply> {
     let key = state.config.ai_key.as_deref().ok_or_else(|| anyhow::anyhow!("no ai key configured"))?;
-    let body = json!({
+    let mut body = json!({
         "model": state.config.ai_model,
         "thinking": { "type": "disabled" },
         "max_tokens": MAX_REPLY_TOKENS,
         "messages": messages,
-        "tools": crate::fade_tools::definitions(state),
-        "tool_choice": if last_round { "none" } else { "auto" },
     });
+    if last_round {
+        body["messages"].as_array_mut().expect("messages").push(json!({ "role": "system", "content": LAST_ROUND_NUDGE }));
+    } else {
+        body["tools"] = crate::fade_tools::definitions(state);
+        body["tool_choice"] = json!("auto");
+    }
     let response = state.http.post(ENDPOINT).bearer_auth(key).json(&body).timeout(std::time::Duration::from_secs(60)).send().await?;
     let status = response.status();
     let answer: Value = response.json().await?;
@@ -282,6 +287,8 @@ pub struct Turn {
     pub spent_today_usd: f64,
 }
 
+const LAST_ROUND_NUDGE: &str = "That was your last look-up for this message. Answer the person now in plain words with what you found: \
+what is wrong, and the one thing they should do next. If you are not sure yet, say what you would check next and ask whether to go on.";
 const OOPS: &str = "Oops, my ghost brain fizzled for a second there. Could you ask me again?";
 const TIRED: &str = "I'm out of energy for today... I'll be floating around again tomorrow!";
 
@@ -352,7 +359,8 @@ pub async fn chat(state: &AppState, conversation_id: &str, text: &str, images: &
             },
         );
         let Some(calls) = tool_calls else {
-            turn.reply = content;
+            // markup that could not run (an unfinished or last-round call) is never shown as words
+            turn.reply = crate::fade_dsml::words_before_markup(&content);
             break;
         };
         for call in calls {

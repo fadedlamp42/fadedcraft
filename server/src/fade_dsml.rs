@@ -42,8 +42,12 @@ pub fn calls_written_as_text(content: &str) -> Option<(String, Vec<Value>)> {
     if calls.is_empty() {
         return None;
     }
-    let words = FIRST_TAG.find(content).map_or(content, |tag| &content[..tag.start()]).trim().to_string();
-    Some((words, calls))
+    Some((words_before_markup(content), calls))
+}
+
+/// the text before any DSML markup, trimmed; the whole text when there is none
+pub fn words_before_markup(content: &str) -> String {
+    FIRST_TAG.find(content).map_or(content, |tag| &content[..tag.start()]).trim().to_string()
 }
 
 #[cfg(test)]
@@ -71,5 +75,12 @@ mod tests {
         assert!(calls_written_as_text("Logs drop when the tree falls :3").is_none());
         // an unfinished invoke is not a call
         assert!(calls_written_as_text("<｜DSML｜invoke name=\"list_servers\">").is_none());
+    }
+
+    #[test]
+    fn markup_left_in_a_final_reply_is_cut_away() {
+        assert_eq!(words_before_markup("\n\n<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name=\"list_servers\">\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>"), "");
+        assert_eq!(words_before_markup("Import r22. <｜DSML｜ calls>"), "Import r22.");
+        assert_eq!(words_before_markup("Plain words :3"), "Plain words :3");
     }
 }
