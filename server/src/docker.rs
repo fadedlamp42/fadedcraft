@@ -90,6 +90,30 @@ pub fn environment(server: &Server, has_pack: bool, kept_files: &[String]) -> Ve
     variables
 }
 
+/// take the kept files out of itzg's record of what the pack installed
+/// (`.modrinth-modpack-manifest.json`). itzg deletes files it installed
+/// earlier that the pack no longer provides, and an excluded override counts
+/// as no longer provided: the first boot with Distant Horizons' config kept
+/// deleted it, and the mod wrote its defaults back (Aged, 12-05).
+pub fn disown_kept_files(data_directory: &std::path::Path, kept_files: &[String]) -> std::io::Result<()> {
+    let path = data_directory.join(".modrinth-modpack-manifest.json");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Ok(());
+    };
+    let Ok(mut manifest) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return Ok(());
+    };
+    let Some(files) = manifest.get_mut("files").and_then(serde_json::Value::as_array_mut) else {
+        return Ok(());
+    };
+    let before = files.len();
+    files.retain(|file| !file.as_str().is_some_and(|name| kept_files.iter().any(|kept| kept == name)));
+    if files.len() == before {
+        return Ok(());
+    }
+    std::fs::write(&path, serde_json::to_string(&manifest).unwrap_or(text))
+}
+
 /// pull the image unless this machine already has it (a pull still asks the
 /// registry, which fails offline and costs seconds on every boot)
 pub async fn pull_image(docker: &Docker, tag: &str, mut on_progress: impl FnMut(String)) -> anyhow::Result<()> {
@@ -237,6 +261,19 @@ pub fn strip_ansi(line: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kept_files_leave_itzgs_manifest_so_it_never_deletes_them() {
+        let directory = std::env::temp_dir().join(format!("fadedcraft-manifest-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let manifest = serde_json::json!({ "@type": "me.itzg.helpers.modrinth.ModrinthModpackManifest", "files": ["mods/c2me.jar", "config/DistantHorizons.toml"] });
+        std::fs::write(directory.join(".modrinth-modpack-manifest.json"), manifest.to_string()).unwrap();
+        disown_kept_files(&directory, &["config/DistantHorizons.toml".to_string()]).unwrap();
+        let written: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(directory.join(".modrinth-modpack-manifest.json")).unwrap()).unwrap();
+        assert_eq!(written["files"], serde_json::json!(["mods/c2me.jar"]));
+        assert_eq!(written["@type"], "me.itzg.helpers.modrinth.ModrinthModpackManifest");
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
 
     #[test]
     fn ansi_colors_are_stripped() {
