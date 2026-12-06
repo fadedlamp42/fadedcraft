@@ -256,8 +256,28 @@ impl Hosting {
         tokio::spawn(async move {
             let runtime = hosting.runtime(&server.id).await;
             let generation = runtime.lock().await.status.generation;
-            let mut lines = Box::pin(docker::follow_logs(&hosting.docker, &server.id, &tail));
             let mut pinged = false;
+            // re-attaching after a fadedcraft restart reads back only the newest lines, and a chatty server (Chunky
+            // on Aged, 12-06) pushes its "Done" line out of them, which left it "preparing" for good: backups then
+            // skipped save-off and save-all. a server that answers a status ping is ready, whatever its log says
+            if tail != "all" {
+                if let Ok(answer) = ping("127.0.0.1", server.port).await {
+                    let mut runtime = runtime.lock().await;
+                    if runtime.status.generation == generation && runtime.status.phase != Phase::Crashed {
+                        runtime.status.phase = Phase::Ready;
+                        // the sleep clock starts now: when it emptied is in no line we read back
+                        if answer.players_online == 0 && runtime.status.empty_since.is_none() {
+                            runtime.status.empty_since = Some(chrono::Utc::now().to_rfc3339());
+                        }
+                        runtime.status.ping = Some(answer);
+                        pinged = true;
+                    }
+                }
+                if pinged {
+                    hosting.spawn_ping_loop(server.clone());
+                }
+            }
+            let mut lines = Box::pin(docker::follow_logs(&hosting.docker, &server.id, &tail));
             while let Some(line) = lines.next().await {
                 let became_ready = {
                     let mut runtime = runtime.lock().await;
