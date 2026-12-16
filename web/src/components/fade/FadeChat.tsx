@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Components } from 'react-markdown'
 import { useLocation } from 'react-router-dom'
 import { screenSnapshot, type DriveStep } from '../../fadeDrive'
-import { fadeApi, type FadeMessage, type FadeTurn } from '../../fadeApi'
+import { fadeApi, FINISHED, type FadeMessage, type FadeTurn } from '../../fadeApi'
 import { CardView } from './FadeCard'
 import { CopyButton } from '../CopyButton'
 import FadeComposer from './FadeComposer'
@@ -25,6 +25,19 @@ export { enterSends, MAX_MESSAGE_CHARACTERS } from './FadeComposer'
 export const CONVERSATION_KEY = 'fade-conversation'
 /** Fade names a new thread in the background after his first reply; look again after this long */
 const NAMING_DELAY_MS = 6000
+/** how often an open chat looks for messages the app wrote into the thread by itself (a finished pre-flight and Fade's answer to it) */
+export const THREAD_POLL_MS = 8000
+
+/**
+ * what an open chat shows once the thread on the server has grown without this screen sending anything:
+ * the server's messages, with the ones this screen had not seen marked fresh so they animate in.
+ * `seen` is how many the server had the last time this screen and the server agreed; null means "not known yet"
+ * (right after this screen's own turn), and then the server's count is only recorded.
+ */
+export function withNewsFromServer(seen: number | null, server: FadeMessage[]): { messages: FadeMessage[] | null; seen: number } {
+  if (seen === null || server.length <= seen) return { messages: null, seen: server.length }
+  return { messages: server.map((message, index) => (index >= seen ? { ...message, fresh: true } : message)), seen: server.length }
+}
 
 /** where the person is, in words Fade can use ("pack abc123" lets him call get_pack) */
 export function describePage(pathname: string): string {
@@ -59,7 +72,7 @@ function Screenshots({ images }: { images: string[] }) {
   )
 }
 
-export default function FadeChat({ onClose, onDrive, onFace, initialThread }: {
+export default function FadeChat({ onClose, onDrive, onFace, initialThread, pollMs = THREAD_POLL_MS }: {
   onClose: () => void
   /** the corner takes over: he closes the chat and floats through the steps */
   onDrive?: (steps: DriveStep[]) => void
@@ -67,6 +80,8 @@ export default function FadeChat({ onClose, onDrive, onFace, initialThread }: {
   onFace?: (pose: Pose) => void
   /** a thread to open instead of this device's last one (a `?thread=` link) */
   initialThread?: string | null
+  /** how often to look for what the app wrote into the thread (stories shorten it) */
+  pollMs?: number
 }) {
   const location = useLocation()
   const client = useQueryClient()
@@ -76,6 +91,10 @@ export default function FadeChat({ onClose, onDrive, onFace, initialThread }: {
   const [mood, setMood] = useState<FadeTurn['mood']>('ok')
   const [face, setFace] = useState<Pose | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
+  /** how many messages the server had when this screen last matched it (see withNewsFromServer) */
+  const seenOnServer = useRef<number | null>(null)
+  /** when this screen's own last turn ended: an answer from the server older than that says nothing about news */
+  const ownTurnEndedAt = useRef(0)
   const thread = useQuery({ queryKey: ['fade-thread', conversationId], queryFn: () => fadeApi.thread(conversationId!), enabled: !!conversationId, retry: false })
 
   /** read a thread back from the log; after that the screen is the source */
@@ -89,8 +108,12 @@ export default function FadeChat({ onClose, onDrive, onFace, initialThread }: {
       return
     }
     localStorage.setItem(CONVERSATION_KEY, id)
+    seenOnServer.current = null
     fadeApi.conversation(id).then(
-      (answer) => setMessages(answer.messages ?? []),
+      (answer) => {
+        seenOnServer.current = (answer.messages ?? []).length
+        setMessages(answer.messages ?? [])
+      },
       () => {
         localStorage.removeItem(CONVERSATION_KEY)
         setConversationId(null)
@@ -107,13 +130,19 @@ export default function FadeChat({ onClose, onDrive, onFace, initialThread }: {
 
   const send = useMutation({
     mutationFn: ({ text, images }: { text: string; images: string[] }) => fadeApi.chat(text, conversationId, describePage(location.pathname), screenSnapshot(), images),
-    onMutate: ({ text, images }) => setMessages((all) => [...all, { role: 'user', content: text, images: images.length ? images : undefined }]),
+    onMutate: ({ text, images }) => {
+      // this screen is about to add to the thread itself: the server's count is unknown until the turn is over
+      seenOnServer.current = null
+      setMessages((all) => [...all, { role: 'user', content: text, images: images.length ? images : undefined }])
+    },
     onSuccess: (turn) => {
       setMood(turn.mood)
       if (turn.conversation_id !== conversationId) {
         localStorage.setItem(CONVERSATION_KEY, turn.conversation_id)
         setConversationId(turn.conversation_id)
       }
+      ownTurnEndedAt.current = Date.now()
+      void client.invalidateQueries({ queryKey: ['fade-conversation', turn.conversation_id] })
       const refreshThread = () => {
         void client.invalidateQueries({ queryKey: ['fade-thread', turn.conversation_id] })
         void client.invalidateQueries({ queryKey: ['fade-threads'] })
@@ -134,10 +163,21 @@ export default function FadeChat({ onClose, onDrive, onFace, initialThread }: {
       if (driving && driving.kind === 'drive') setTimeout(() => onDrive?.(driving.steps), 900)
     },
     onError: () => {
+      ownTurnEndedAt.current = Date.now()
       setMood('oops')
       setMessages((all) => [...all, { role: 'assistant', content: "Oops, I couldn't reach my ghost brain. Is fadedcraft still running?" }])
     },
   })
+  // the app writes into the thread too (a pre-flight Fade started reports back when it finishes, and he answers):
+  // while the chat is open and idle, look for that and show it
+  const watching = !!conversationId && !send.isPending && !showThreads
+  const onServer = useQuery({ queryKey: ['fade-conversation', conversationId], queryFn: () => fadeApi.conversation(conversationId!), enabled: watching, refetchInterval: pollMs, retry: false })
+  useEffect(() => {
+    if (!watching || !onServer.data || onServer.isFetching || onServer.dataUpdatedAt <= ownTurnEndedAt.current) return
+    const news = withNewsFromServer(seenOnServer.current, onServer.data.messages ?? [])
+    seenOnServer.current = news.seen
+    if (news.messages) setMessages(news.messages)
+  }, [watching, onServer.data, onServer.isFetching, onServer.dataUpdatedAt])
   const applied = (outcome: string) => send.mutate({ text: `Applied: ${outcome}`, images: [] })
   const pose: Pose = send.isPending ? 'happy' : mood === 'tired' || mood === 'oops' ? 'sad' : (face ?? 'idle')
   const iconButton = 'grid size-10 shrink-0 place-items-center rounded-lg text-zinc-400 hover:bg-ink-800'
@@ -172,11 +212,16 @@ export default function FadeChat({ onClose, onDrive, onFace, initialThread }: {
             message.role === 'card' ? (
               message.fresh ? (
                 <AfterReply key={index} delayMs={message.delayMs ?? 0}>
-                  <CardView card={message.card} onDone={applied} />
+                  <CardView card={message.card} onDone={applied} conversationId={conversationId} />
                 </AfterReply>
               ) : (
-                <CardView key={index} card={message.card} onDone={applied} />
+                <CardView key={index} card={message.card} onDone={applied} conversationId={conversationId} />
               )
+            ) : message.role === 'user' && message.content.startsWith(FINISHED) ? (
+              // the app's own report, not something the person typed
+              <div key={index} className="self-center rounded-full border border-ink-600 px-3 py-1 text-center text-xs text-zinc-400" data-testid="fade-app-report">
+                {message.content}
+              </div>
             ) : (
               <div
                 key={index}

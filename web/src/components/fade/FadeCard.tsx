@@ -12,7 +12,15 @@ import type { FadeCard } from '../../fadeApi'
 import { Button, useToast } from '../../ui'
 import { upgradeApi } from '../../upgradeApi'
 
-export function CardView({ card, onDone }: { card: FadeCard; onDone?: (outcome: string) => void }) {
+/** how many moved builds a card lists by name before it only counts them */
+const BUILDS_LISTED = 6
+
+export function CardView({ card, onDone, conversationId }: {
+  card: FadeCard
+  onDone?: (outcome: string) => void
+  /** the chat this card is in: a pre-flight started here reports back here when it finishes */
+  conversationId?: string | null
+}) {
   const navigate = useNavigate()
   const toast = useToast()
   const queryClient = useQueryClient()
@@ -51,7 +59,7 @@ export function CardView({ card, onDone }: { card: FadeCard; onDone?: (outcome: 
         return `made the pack ${card.name} (id ${made.id}, r${made.revision}, ${made.proposal.lockfile.mods.length} mods)`
       }
       if (card.kind === 'verify') {
-        await api.verify(card.pack_id, card.revision)
+        await api.verify(card.pack_id, card.revision, conversationId)
         navigate(`/packs/${card.pack_id}`)
         return `started the pre-flight of ${card.pack_name} r${card.revision}`
       }
@@ -79,6 +87,9 @@ export function CardView({ card, onDone }: { card: FadeCard; onDone?: (outcome: 
           remove_dependents: card.edit.remove_dependents || undefined,
           remove_exclusive_dependencies: card.edit.remove_exclusive_dependencies || undefined,
           placements: card.edit.placements,
+          // one mod to a chosen build, or the whole pack back to an earlier revision's builds
+          pin: card.edit.pin && Object.keys(card.edit.pin).length > 0 ? card.edit.pin : undefined,
+          restore_from: card.edit.restore_from ?? undefined,
         })
         if (!result.committed) throw new Error(result.reason ?? 'the pack could not take that change')
         return `Saved as r${result.revision}`
@@ -121,7 +132,17 @@ export function CardView({ card, onDone }: { card: FadeCard; onDone?: (outcome: 
       {card.kind === 'pack_change' && (
         <div className="mt-1.5 flex flex-col gap-0.5 text-xs">
           {card.retarget && <div className="text-amber-300">Changes the pack to {card.retarget}; servers stay on their revision until moved through a preview</div>}
-          {!!card.updated && <div className="text-sky-300">Updates {card.updated} mods to newer builds</div>}
+          {card.restores != null && <div className="text-amber-300">Goes back to r{card.restores}'s builds, as a new revision</div>}
+          {!!card.updated &&
+            (card.builds_changed && card.builds_changed.length <= BUILDS_LISTED ? (
+              card.builds_changed.map((change) => (
+                <div key={change} className="text-sky-300" data-testid="card-build-changed">
+                  {change.replace(' -> ', ' → ')}
+                </div>
+              ))
+            ) : (
+              <div className="text-sky-300">Changes the build of {card.updated} mods</div>
+            ))}
           {!!card.left_out?.length && <div className="text-amber-300">Left out (no fitting file): {card.left_out.join(', ')}</div>}
           {card.added.length > 0 && <div className="text-grass-300">+ {card.added.join(', ')}</div>}
           {card.removed.length > 0 && <div className="text-red-300">− {card.removed.join(', ')}</div>}
@@ -150,7 +171,11 @@ export function CardView({ card, onDone }: { card: FadeCard; onDone?: (outcome: 
           {card.left_out.length > 0 && <div className="text-amber-300">left out (no file for this version): {card.left_out.join(', ')}</div>}
         </div>
       )}
-      {card.kind === 'verify' && <div className="mt-1.5 text-xs text-zinc-300">Pre-flight {card.pack_name} r{card.revision}: a throwaway server boots it to prove it starts (a minute or few)</div>}
+      {card.kind === 'verify' && (
+        <div className="mt-1.5 text-xs text-zinc-300">
+          Pre-flight {card.pack_name} r{card.revision}: a throwaway server boots it and a player joins (about ten minutes for a big pack). Fade tells you here when it is done.
+        </div>
+      )}
       {card.kind === 'new_server' && (
         <div className="mt-1.5 flex flex-col gap-0.5 text-xs">
           <div className="text-zinc-300">

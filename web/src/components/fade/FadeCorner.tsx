@@ -10,7 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { fadeApi } from '../../fadeApi'
 import { drive, type DriveStep } from '../../fadeDrive'
-import FadeChat from './FadeChat'
+import FadeChat, { CONVERSATION_KEY } from './FadeChat'
 import FadeGhost, { type Motion } from './FadeGhost'
 import type { Pose } from './sprite'
 
@@ -19,6 +19,8 @@ const FLIGHT_MILLISECONDS = 800
 const FACES: Pose[] = ['grin', 'wink', 'catFace', 'happy', 'surprised']
 
 const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds))
+/** how often the closed corner asks whether this device's thread grew (a pre-flight finished, a reply landed after the chat was closed) */
+const NEWS_POLL_MS = 15000
 
 /** where he rests: the bottom right corner, above the phone's tab bar */
 function homePosition(width: number, height: number) {
@@ -26,7 +28,7 @@ function homePosition(width: number, height: number) {
   return { x: window.innerWidth - width - (desktop ? 24 : 12), y: window.innerHeight - height - (desktop ? 24 : 76) }
 }
 
-export default function FadeCorner() {
+export default function FadeCorner({ newsPollMs = NEWS_POLL_MS }: { /** how often to ask whether the thread grew (stories shorten it) */ newsPollMs?: number } = {}) {
   const status = useQuery({ queryKey: ['fade'], queryFn: fadeApi.status, staleTime: 60_000 })
   const navigate = useNavigate()
   const ghost = useRef<HTMLButtonElement>(null)
@@ -39,6 +41,22 @@ export default function FadeCorner() {
   const [linkedThread, setLinkedThread] = useState<string | null>(null)
   const [searchParams, setSearchParams] = useSearchParams()
   const drift = useRef(0)
+  // with the chat closed, he says so when the thread this device had open grows without it
+  const watchedThread = open ? null : localStorage.getItem(CONVERSATION_KEY)
+  const watched = useQuery({ queryKey: ['fade-thread-watch', watchedThread], queryFn: () => fadeApi.thread(watchedThread!), enabled: !!watchedThread && !!status.data?.enabled, refetchInterval: newsPollMs, retry: false })
+  const messagesSeen = useRef<{ thread: string; messages: number } | null>(null)
+  const [news, setNews] = useState(false)
+  useEffect(() => {
+    if (!watchedThread || !watched.data) return
+    const before = messagesSeen.current
+    messagesSeen.current = { thread: watchedThread, messages: watched.data.messages }
+    if (before && before.thread === watchedThread && watched.data.messages > before.messages) setNews(true)
+  }, [watchedThread, watched.data])
+  useEffect(() => {
+    if (!open) return
+    messagesSeen.current = null
+    setNews(false)
+  }, [open])
 
   // a thread link opens the chat on that thread once, then leaves the address clean
   const threadParameter = searchParams.get('thread')
@@ -173,12 +191,17 @@ export default function FadeCorner() {
           className="fixed top-0 left-0 z-50 ease-in-out"
           style={{ transform: `translate(${position.x}px, ${position.y}px)`, transition: `transform ${FLIGHT_MILLISECONDS}ms` }}
         >
+          {news && !bubble && (
+            <span data-testid="fade-news" className="absolute -top-9 right-0 rounded-xl bg-violet-100 px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-violet-950 shadow-lg">
+              I have news!
+            </span>
+          )}
           {bubble && (
             <span data-testid="fade-bubble" className="absolute -top-9 right-0 max-w-56 truncate rounded-xl bg-violet-100 px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-violet-950 shadow-lg">
               {bubble}
             </span>
           )}
-          <FadeGhost pose={pose} pixel={3} motion={motion} />
+          <FadeGhost pose={news && pose === 'idle' ? 'happy' : pose} pixel={3} motion={motion} />
         </button>
       )}
       {open && (

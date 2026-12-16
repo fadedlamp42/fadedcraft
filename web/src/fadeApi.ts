@@ -24,13 +24,17 @@ export type FadeCard =
       kind: 'pack_change'
       pack_id: string
       reason: string
-      edit: { add: string[]; remove: string[]; message: string | null; game_version?: string | null; loader?: Loader | null; update_all?: boolean; allow_partial?: boolean; remove_dependents?: boolean; remove_exclusive_dependencies?: boolean; placements?: Record<string, Placement> }
+      edit: { add: string[]; remove: string[]; message: string | null; game_version?: string | null; loader?: Loader | null; update_all?: boolean; allow_partial?: boolean; remove_dependents?: boolean; remove_exclusive_dependencies?: boolean; placements?: Record<string, Placement>; pin?: Record<string, string>; restore_from?: number | null }
       added: string[]
       /** "C2ME: server only" */
       placed?: string[]
       removed: string[]
       retarget?: string | null
       updated?: number
+      /** every build that moves: "Small Ships: 2.0.2 -> 2.0.0-b1.4" */
+      builds_changed?: string[]
+      /** the earlier revision this goes back to, when it is a restore */
+      restores?: number | null
       left_out?: string[]
     }
   | { kind: 'server_action'; server_id: string; server_name: string; action: 'start' | 'stop' | 'restart'; countdown_seconds: number; reason: string }
@@ -68,6 +72,9 @@ export interface FadeThread {
   opening: string | null
   messages: number
 }
+
+/** what the app writes into a chat by itself when a pre-flight Fade started is over (server/src/fade_reports.rs) */
+export const FINISHED = 'Finished:'
 
 /** `images`: a fresh message's data urls, or a stored message's image ids */
 export type FadeMessage =

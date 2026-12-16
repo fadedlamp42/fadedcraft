@@ -504,7 +504,9 @@ export const api = {
   commit: (id: string, edit: Edit) =>
     post<{ committed: boolean; revision?: number; reason?: string; proposal: Proposal }>(`/api/packs/${id}/revisions`, edit),
   diff: (id: string, from: number, to: number) => request<Diff>(`/api/packs/${id}/diff?from=${from}&to=${to}`),
-  verify: (id: string, number: number) => post<{ started: boolean; server_id: string }>(`/api/packs/${id}/revisions/${number}/verify`),
+  /** `conversationId`: the Fade chat whose card started it; the app tells that chat when the verdict is in */
+  verify: (id: string, number: number, conversationId?: string | null) =>
+    post<{ started: boolean; server_id: string }>(`/api/packs/${id}/revisions/${number}/verify`, conversationId ? { conversation_id: conversationId } : {}),
   fork: (id: string, name: string, revision?: number) => post<{ id: string }>(`/api/packs/${id}/fork`, { name, revision }),
   mrpackUrl: (id: string, number: number) => `/api/packs/${id}/revisions/${number}/mrpack`,
   servers: () => request<DescribedServer[]>('/api/servers'),
