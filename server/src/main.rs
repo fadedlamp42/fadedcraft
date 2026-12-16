@@ -18,9 +18,11 @@ mod client_check;
 mod client_stage;
 mod config;
 mod config_pending;
+mod crash_reading;
 mod db;
 mod db_servers;
 mod diagnose;
+mod diagnose_crashes;
 mod diagnosis_review;
 mod diagnose_mods;
 mod diagnose_rules;
@@ -30,14 +32,18 @@ mod fade;
 mod fade_apply;
 mod fade_code;
 mod fade_dsml;
+mod fade_eval;
 mod fade_flow;
 mod fade_history;
 mod fade_skills;
 mod fade_images;
+mod fade_model;
 mod fade_mods;
 mod fade_performance;
 mod fade_routes;
 mod fade_players;
+mod fade_preflight;
+mod fade_reports;
 mod fade_servers;
 mod fade_threads;
 mod fade_tools;
@@ -63,6 +69,7 @@ mod api_presets;
 mod performance;
 mod ping;
 mod players;
+mod preflight_evidence;
 mod properties;
 mod resolve;
 mod server_only;
@@ -99,6 +106,12 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("fadedcraft=info,tower_http=warn")))
         .init();
     let config = Config::from_environment();
+    // `fadedcraft eval ...` replays Fade's hard moments against the real model and exits (fade_eval.rs);
+    // it needs the deepseek key and nothing else, so it runs before the database and docker are touched
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if arguments.first().is_some_and(|argument| argument == "eval") {
+        std::process::exit(fade_eval::run(&config, &arguments[1..]).await?);
+    }
     let database = Database::open(&config.database_path())?;
     let docker = bollard::Docker::connect_with_local_defaults()?;
     let docker_version = docker.version().await.map_err(|error| {

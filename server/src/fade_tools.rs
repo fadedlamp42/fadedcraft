@@ -43,10 +43,12 @@ pub fn definitions(state: &AppState) -> Value {
     tool_definitions(crate::fade_code::available(state), crate::fade_web::available(state))
 }
 
-fn tool_definitions(code_reading: bool, web_search: bool) -> Value {
+/// the definitions for a machine with or without the optional groups (the evals ask for every tool)
+pub(crate) fn tool_definitions(code_reading: bool, web_search: bool) -> Value {
     let mut all = base_definitions();
     if let Value::Array(tools) = &mut all {
         tools.extend(crate::fade_flow::definitions());
+        tools.extend(crate::fade_preflight::definitions());
         tools.extend(crate::fade_servers::definitions());
         tools.extend(crate::fade_players::definitions());
         tools.extend(crate::fade_world::definitions());
@@ -71,10 +73,12 @@ fn base_definitions() -> Value {
         tool("get_pack", "One pack's mods (titles and modrinth ids) and its newest revision's boot verdict.", json!({ "pack_id": id("pack id from list_packs") }), &["pack_id"]),
         tool("pack_summary", "What a pack changes, grouped by topic (survival, creatures, world, tech, magic...), and which mods change the rules for players (health, hunger, thirst).", json!({ "pack_id": id("pack id") }), &["pack_id"]),
         tool("search_mods", "Search Modrinth for mods. With pack_id, only mods that fit that pack's version and loader.", json!({ "query": id("what to look for"), "pack_id": id("optional pack id to filter by") }), &["query"]),
-        tool("propose_pack_change", "Propose a new revision of a pack: add and/or remove mods, move every mod to its newest fitting build (update_all), or change the pack's Minecraft version or loader (mods with no file for it are listed as left out). To find out whether a pack can move to another version, propose it: the dry run checks every mod at once, so never search mods one by one for that. Servers stay on their revision until moved. Nothing changes until the person taps Apply.",
+        tool("propose_pack_change", "Propose a new revision of a pack: add and/or remove mods, set one mod to another build (pin), go back to an earlier revision's exact builds (restore_revision), or change the pack's Minecraft version or loader (mods with no file for it are listed as left out). To find out whether a pack can move to another version, propose it: the dry run checks every mod at once, so never search mods one by one for that. Servers stay on their revision until moved. Nothing changes until the person taps Apply.",
             json!({ "pack_id": id("pack id"), "add": ids("projects to add"), "remove": ids("project ids to remove"),
+                "pin": { "type": "object", "description": "set single mods to a chosen build: project id -> version (from get_mod_page's builds_for_pack, like \"2.0.1-fabric-1.20.1\"). Every other mod stays exactly as it is. This is how one mod moves to an older or newer build", "additionalProperties": { "type": "string" } },
+                "restore_revision": { "type": "integer", "description": "make the pack's mods exactly what this earlier revision had, every build as it was then (a new revision; nothing is lost). Give it alone, then add or pin on top in a second proposal. This is how a pack goes back to the last revision players could join" },
                 "game_version": id("optional: change the pack to this Minecraft version"), "loader": id("optional: change the loader (fabric, neoforge, forge, quilt)"),
-                "update_all": { "type": "boolean", "description": "move every mod to its newest build that fits" },
+                "update_all": { "type": "boolean", "description": "move EVERY mod to its newest build at once. On a big pack that changes about 50 builds in one step, and any of them can break a pack that worked, so it is only for when the person asks to update everything; never use it to fix one mod (pin that mod instead)" },
                 "remove_dependents": { "type": "boolean", "description": "also remove every mod that needs a removed one (a mod another mod requires cannot leave alone)" },
                 "remove_exclusive_dependencies": { "type": "boolean", "description": "also remove the libraries only the removed mods needed" },
                 "placements": { "type": "object", "description": "where mods run, project id -> both | server_only | client_only. server_only keeps a mod off players' machines (the .mrpack and the client check leave it out); use it for server-side mods like C2ME, world generation and structure mods, never for anything players see or hold", "additionalProperties": { "type": "string", "enum": ["both", "server_only", "client_only"] } },
@@ -126,7 +130,40 @@ struct PackChangeArgs {
     remove_exclusive_dependencies: bool,
     #[serde(default)]
     placements: std::collections::HashMap<String, crate::placement::Placement>,
+    /// project id -> the version (number or id) to set that one mod to
+    #[serde(default)]
+    pin: std::collections::HashMap<String, String>,
+    restore_revision: Option<i64>,
     reason: String,
+}
+
+/// the build of a mod a person would call `wanted` ("2.0.1-fabric-1.20.1", or a modrinth version id), among the ones that fit the pack
+fn build_called<'a>(builds: &'a [crate::modrinth::Version], wanted: &str) -> Option<&'a crate::modrinth::Version> {
+    let wanted = wanted.trim();
+    // two builds can share a number (a release and an alpha of it): the release is the one meant
+    builds.iter().find(|build| build.id == wanted).or_else(|| builds.iter().filter(|build| build.version_number == wanted).min_by_key(|build| build.version_type != "release"))
+}
+
+/// turn "set this mod to that build" into the version ids an edit pins, refusing a build that does not exist for the pack
+async fn pins_for(state: &AppState, lockfile: &crate::model::Lockfile, wanted: &std::collections::HashMap<String, String>) -> Result<std::collections::HashMap<String, String>, Outcome> {
+    let mut pins = std::collections::HashMap::new();
+    for (project_id, version) in wanted {
+        // he sometimes names the mod by its title or slug instead of its id ("BadOptimizations"); a name the pack knows is taken
+        let entry = lockfile
+            .mods
+            .iter()
+            .find(|entry| &entry.project_id == project_id)
+            .or_else(|| crate::diagnose::find_mod(Some(lockfile), project_id))
+            .ok_or_else(|| refused(format!("{project_id} is not in this pack; use the ids from get_pack")))?;
+        let project_id = &entry.project_id;
+        let builds = state.modrinth.compatible_versions(project_id, &lockfile.game_version, lockfile.loader.modrinth_name()).await.map_err(|error| refused(error.to_string()))?;
+        let build = build_called(&builds, version).ok_or_else(|| {
+            let known: Vec<&str> = builds.iter().take(12).map(|build| build.version_number.as_str()).collect();
+            refused(format!("{} has no build called {version} for this pack; its builds: {}", entry.title, known.join(", ")))
+        })?;
+        pins.insert(project_id.clone(), build.id.clone());
+    }
+    Ok(pins)
 }
 
 #[derive(Deserialize)]
@@ -205,6 +242,9 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
     }
     if crate::fade_flow::handles(name) {
         return crate::fade_flow::run(state, name, arguments).await;
+    }
+    if crate::fade_preflight::handles(name) {
+        return crate::fade_preflight::run(state, name, arguments).await;
     }
     if crate::fade_world::handles(name) {
         return crate::fade_world::run(state, name, arguments).await;
@@ -289,7 +329,7 @@ fn get_pack(state: &AppState, pack_id: &str) -> Result<Outcome, Outcome> {
         "pack_id": pack.id, "name": pack.name, "revision": revision.number,
         "minecraft": revision.lockfile.game_version, "loader": revision.lockfile.loader,
         "boots": revision.verification.as_ref().map(|verdict| verdict.status),
-        "client_check": crate::client_check::for_fade(revision.verification.as_ref()),
+        "client_check": crate::client_check::for_fade(revision.verification.as_ref(), Some(&revision.lockfile)),
         "mods": revision.lockfile.mods.iter().map(|chosen| {
             let placement = crate::placement::Placement::of(chosen);
             let mut row = json!({ "id": chosen.project_id, "title": chosen.title, "needed_by": chosen.required_by });
@@ -351,8 +391,12 @@ async fn get_dependencies(state: &AppState, args: &DependencyArgs) -> Result<Out
 
 async fn propose_pack_change(state: &AppState, args: PackChangeArgs) -> Result<Outcome, Outcome> {
     let retarget = args.game_version.is_some() || args.loader.is_some();
-    if args.add.is_empty() && args.remove.is_empty() && !retarget && !args.update_all && args.placements.is_empty() {
-        return Err(refused("a proposal needs a mod to add or remove, a placement, a version change, or update_all"));
+    let other_changes = !args.add.is_empty() || !args.remove.is_empty() || retarget || args.update_all || !args.placements.is_empty() || !args.pin.is_empty();
+    if !other_changes && args.restore_revision.is_none() {
+        return Err(refused("a proposal needs a mod to add, remove or pin, a placement, a version change, restore_revision, or update_all"));
+    }
+    if other_changes && args.restore_revision.is_some() {
+        return Err(refused("restore_revision goes alone: it makes the pack exactly what that revision was. Propose it first, then add or pin on top once it is applied"));
     }
     if args.add.len() + args.remove.len() > MAX_MODS_PER_PROPOSAL {
         return Err(refused(format!("at most {MAX_MODS_PER_PROPOSAL} mods per proposal; split it up")));
@@ -361,6 +405,9 @@ async fn propose_pack_change(state: &AppState, args: PackChangeArgs) -> Result<O
     let in_pack: Vec<&str> = revision.lockfile.mods.iter().map(|chosen| chosen.project_id.as_str()).collect();
     if let Some(stranger) = args.remove.iter().chain(args.placements.keys()).find(|id| !in_pack.contains(&id.as_str())) {
         return Err(refused(format!("{stranger} is not in this pack; use the ids from get_pack")));
+    }
+    if let Some(number) = args.restore_revision.filter(|number| state.database.revision(&args.pack_id, *number).ok().flatten().is_none()) {
+        return Err(refused(format!("there is no r{number}; pack_history lists the revisions")));
     }
     let mut edit = Edit {
         add: args.add.clone(),
@@ -371,6 +418,8 @@ async fn propose_pack_change(state: &AppState, args: PackChangeArgs) -> Result<O
         remove_dependents: args.remove_dependents,
         remove_exclusive_dependencies: args.remove_exclusive_dependencies,
         placements: args.placements.clone(),
+        pin: pins_for(state, &revision.lockfile, &args.pin).await?,
+        restore_from: args.restore_revision,
         message: Some(format!("Fade: {}", args.reason.chars().take(120).collect::<String>())),
         ..Default::default()
     };
@@ -401,18 +450,26 @@ async fn propose_pack_change(state: &AppState, args: PackChangeArgs) -> Result<O
         }
         return Err(refused("that changes nothing; the pack already looks like that"));
     }
+    // every build that moves, by name: "51 mods updated" hid that Fabric Seasons went backwards (Aged r38)
+    let builds_changed: Vec<String> = proposal.diff.changed.iter().map(|change| format!("{}: {} -> {}", change.title, change.from, change.to)).collect();
+    let titles = |mods: &[crate::model::PackMod]| mods.iter().map(|m| m.title.clone()).collect::<Vec<_>>();
     let card = json!({
         "kind": "pack_change", "pack_id": args.pack_id, "reason": args.reason,
         "edit": { "add": edit.add, "remove": edit.remove, "message": edit.message, "game_version": edit.game_version, "loader": edit.loader, "update_all": edit.update_all, "allow_partial": edit.allow_partial,
-                  "remove_dependents": edit.remove_dependents, "remove_exclusive_dependencies": edit.remove_exclusive_dependencies, "placements": edit.placements },
+                  "remove_dependents": edit.remove_dependents, "remove_exclusive_dependencies": edit.remove_exclusive_dependencies, "placements": edit.placements, "pin": edit.pin, "restore_from": edit.restore_from },
         "placed": proposal.diff.placements.iter().map(|placed| format!("{}: {}", placed.title, placed.to.words())).collect::<Vec<_>>(),
-        "retarget": proposal.diff.target_changed, "updated": proposal.diff.changed.len(), "left_out": left_out,
-        "added": proposal.diff.added.iter().map(|m| m.title.clone()).collect::<Vec<_>>(),
-        "removed": proposal.diff.removed.iter().map(|m| m.title.clone()).collect::<Vec<_>>(),
+        "retarget": proposal.diff.target_changed, "updated": proposal.diff.changed.len(), "builds_changed": builds_changed, "restores": edit.restore_from, "left_out": left_out,
+        "added": titles(&proposal.diff.added), "removed": titles(&proposal.diff.removed),
         "kept": kept,
     });
     // kept removals are told to Fade too, so he never quietly drops a mod and guesses
-    Ok(Outcome { for_model: json!({ "proposed": proposal.diff.summary(), "not_removed": kept, "waiting_for": "the person to tap Apply" }).to_string(), card: Some(card) })
+    let for_model = json!({
+        "proposed": proposal.diff.summary(), "added": card["added"], "removed": card["removed"],
+        "builds_changed": builds_changed.iter().take(70).collect::<Vec<_>>(), "builds_changed_count": builds_changed.len(),
+        "not_removed": kept, "waiting_for": "the person to tap Apply",
+        "next": "a changed pack is proven by its pre-flight (propose_verify); say so, and never call the change a fix before a player has joined",
+    });
+    Ok(Outcome { for_model: for_model.to_string(), card: Some(card) })
 }
 
 fn list_bundles(state: &AppState) -> Result<Outcome, Outcome> {

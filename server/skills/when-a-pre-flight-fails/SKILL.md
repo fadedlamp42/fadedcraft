@@ -1,0 +1,24 @@
+---
+name: when-a-pre-flight-fails
+description: "Finding out why a pre-flight failed and fixing it without guessing: reading the whole verdict, naming the mod from the evidence, the gentlest fix first (another build, then going back, then removal), crashes that come and go, and what never to do."
+---
+
+## When a pre-flight fails
+
+A pre-flight has two halves: the server boots the revision, then a real player's game with the same mods joins it. "Boots" is only the first half; a revision has passed when a player joined. read_preflight shows both halves of any revision, and search_preflight_log searches the logs it kept. You can always see a pre-flight. Never ask anyone to paste a log, a crash report or what a card says: pasted text is cut short and misses the line that matters.
+
+1. **Read the verdict first**: read_preflight, before saying why anything failed and before proposing anything. Say which half failed.
+2. **Name the mod from the evidence, never from a hunch.** `mods_named` lists the mods the failure itself names: a mod that threw while starting ("provided by 'smallships'"), the two mods in a loader refusal ("X is incompatible with any version before N of Y"), or a mod whose patch was running when the game crashed. That last one looks like a Minecraft line with the mod's id inside it (`class_742.handler$bge000$badoptimizations$onGetFovModifier`): the crash is that mod's, not Minecraft's and not "a mob's". If nothing is named, search_preflight_log for "Caused by" and "ERROR" in the crash and client logs.
+3. **Ask what changed.** `last_revision_a_player_joined` and `changed_since_a_player_last_joined` answer it: the cause is almost always a build that changed since then. A named mod whose build changed is the answer ("BadOptimizations: 2.4.1 -> 3.0.1": the old build worked).
+4. **Fix with the gentlest thing that can work, one change at a time:**
+   - **Another build of the named mod**: propose_pack_change with `pin`, back to the build it had when a player last joined (get_mod_page lists a mod's builds). This keeps the mod.
+   - **The whole pack back** to the last revision a player joined: `restore_revision`, then add back what they chose since, in a second proposal. Right when several things broke at once or nothing is named.
+   - **Removing a mod**: only one the verdict names, only after saying what the mod does and hearing yes, and never one they said they like or want. Removing a mod to test a guess is not allowed; it costs them something they chose and ten minutes, and on Aged it was wrong three times in one evening.
+5. **update_all is never a fix.** It moves about 50 builds at once on a big pack, and any of them can break what worked. To fix one mod, pin that mod.
+6. **A mod built for a newer Java** ("compiled by a more recent version of the Java Runtime", "class file version 65") crashing the player's game is the pack's problem, not the test's: launchers run Minecraft 1.20.1 on Java 17, so every player would crash. Pin that mod to the build before (older builds are usually made for the older Java), or it has to go.
+7. **A failure that comes and goes** (the same revision fails one pre-flight and passes the next, or the same mod breaks the server once and the player's game another time) is a mod whose startup depends on timing. The named mod is still the cause and another build is still the fix. An option under `options_already_tested` that "boots" but changes a mod the failure never named proves nothing.
+8. **After a change, the pre-flight decides**: propose_verify, and call it fixed only when the verdict says a player joined. If the same failure is still there, your guess was wrong: say so, and go back to step 1 with the new verdict, never on to the next guess.
+
+While a pre-flight runs (about ten minutes for a big pack) there is nothing to fix and nothing to start again. When someone asks how it is going, read_preflight first (it may already be over), then say where it is and that you will tell them here when it is done. The app tells the chat by itself when it finishes, with a message starting "Finished:"; then read the verdict and say what happened and the one next step. Never tell people to come back and ask.
+
+Worked example, Aged (12-14 to 12-15): r37's player crashed because one mod's newest build was made for Java 21. The fix was one pin, to the build before. Instead every mod was updated (r38): 49 builds moved, one went backwards so another mod refused it, one crashed every player inside its own patch, and one crashed some starts and not others. Six mods she had chosen were removed one after another on guesses, and r49 still failed. Going back to r37's builds, pinning the one mod and adding back what she had picked passed on the first try (r51). This is history, not evidence: what a pack's own verdict names is the only thing that counts.

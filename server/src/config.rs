@@ -33,8 +33,10 @@ pub struct Config {
     pub backups_kept: usize,
     /// deepseek api key for Fade; None means no ai anywhere, whatever the switch says
     pub ai_key: Option<String>,
-    /// the deepseek model Fade talks through (the cheapest that calls tools)
+    /// the deepseek model Fade chats through (`fade_model` holds each model's prices and whether it reads images)
     pub ai_model: String,
+    /// the deepseek model for the small jobs around the chat: running summaries, thread names, reading screenshots
+    pub ai_small_model: String,
     /// dollars Fade may spend per day before he is "too tired" to answer
     pub ai_daily_cap_usd: f64,
     /// the image verification starts a headless client from; None turns client checks off
@@ -77,8 +79,10 @@ impl Config {
             ai_key: variable("FADEDCRAFT_AI_KEY").or_else(|| {
                 variable("FADEDCRAFT_AI_KEY_FILE").and_then(|path| std::fs::read_to_string(path).ok()).map(|key| key.trim().to_string()).filter(|key| !key.is_empty())
             }),
-            ai_model: variable("FADEDCRAFT_AI_MODEL").unwrap_or_else(|| "deepseek-flash".into()),
-            ai_daily_cap_usd: variable("FADEDCRAFT_AI_DAILY_CAP_USD").and_then(|value| value.parse().ok()).unwrap_or(1.0),
+            ai_model: variable("FADEDCRAFT_AI_MODEL").unwrap_or_else(|| "deepseek-v4-pro".into()),
+            ai_small_model: variable("FADEDCRAFT_AI_SMALL_MODEL").unwrap_or_else(|| "deepseek-flash".into()),
+            // the heaviest day so far (12-15: 193 rounds, 4.3M cached and 2.7M uncached tokens in) is about $2.50 at the big model's prices
+            ai_daily_cap_usd: variable("FADEDCRAFT_AI_DAILY_CAP_USD").and_then(|value| value.parse().ok()).unwrap_or(5.0),
             client_test_image: match variable("FADEDCRAFT_CLIENT_TEST_IMAGE") {
                 Some(off) if off == "off" => None,
                 Some(image) => Some(image),

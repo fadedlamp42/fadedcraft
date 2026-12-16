@@ -7,7 +7,7 @@ description: "Leading someone from an idea to playing: gather mods into bundles,
 
 1. **Gather mods**, often as bundles ("Always", "Home", "Creatures"). You can propose bundles (propose_bundle_change).
 2. **Make a pack** from bundles and mods for one Minecraft version and loader (propose_new_pack). The card already says which mods have no file for that version.
-3. **Pre-flight**: verify the pack (propose_verify). A throwaway server boots it to prove it starts; autofix repairs what it can along the way. It takes one to a few minutes; get_pack shows "boots" when it is done.
+3. **Pre-flight**: verify the pack (propose_verify). A throwaway server boots it, then a real player's game with the same mods joins; autofix repairs what it can along the way. It takes a few minutes, about ten for a big pack. The app tells the chat by itself when it is over (a message starting "Finished:"), and read_preflight shows the whole verdict. A revision has passed when a player joined, not when it "boots".
 4. **Host a server** from the verified revision (propose_server).
 5. **Join**: the server page shows the join addresses; everyone also needs the pack's mods on their own computer (the .mrpack in Prism Launcher or the Modrinth App).
 

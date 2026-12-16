@@ -151,13 +151,24 @@ fn revision_of(state: &AppState, pack_id: &str, number: Option<i64>) -> Result<(
 
 fn propose_verify(state: &AppState, args: RevisionArgs) -> Result<Outcome, Outcome> {
     let (pack, revision) = revision_of(state, &args.pack_id, args.revision)?;
-    match revision.verification.as_ref().map(|verdict| verdict.status) {
-        Some(VerificationStatus::Running) => return Err(refused(format!("r{} is being verified right now; check back with get_pack in a minute", revision.number))),
-        Some(VerificationStatus::Verified) => return Err(refused(format!("r{} already passed its pre-flight; it is ready to host (propose_server)", revision.number))),
+    let players_joined = |verdict: &crate::model::Verification| verdict.client.as_ref().is_none_or(|check| check.status != crate::client_check::ClientStatus::Failed);
+    match revision.verification.as_ref() {
+        Some(verdict) if verdict.status == VerificationStatus::Running => {
+            return Err(refused(format!("r{} is being verified right now: there is nothing to start. read_preflight shows how far it is, and the app tells this chat by itself when it finishes", revision.number)))
+        }
+        // "verified" is the server's half: a revision whose client crashed has not passed, and running it again is how a crash that comes and goes is told from one that stays
+        Some(verdict) if verdict.status == VerificationStatus::Verified && players_joined(verdict) => {
+            return Err(refused(format!("r{} already passed its pre-flight; it is ready to host (propose_server)", revision.number)))
+        }
         _ => {}
     }
     let card = json!({ "kind": "verify", "pack_id": pack.id, "pack_name": pack.name, "revision": revision.number, "reason": args.reason });
-    Ok(Outcome { for_model: json!({ "proposed": format!("verify {} r{}", pack.name, revision.number), "takes": "one to a few minutes", "waiting_for": "the person to tap Apply" }).to_string(), card: Some(card) })
+    let for_model = json!({
+        "proposed": format!("verify {} r{}", pack.name, revision.number), "takes": "about ten minutes for a big pack (the server boots, then a player joins)",
+        "waiting_for": "the person to tap Apply",
+        "after_apply": "the app tells this chat by itself when it finishes (a message starting \"Finished:\"); say you will report then, and do not ask them to check back",
+    });
+    Ok(Outcome { for_model: for_model.to_string(), card: Some(card) })
 }
 
 fn propose_server(state: &AppState, args: ServerArgs) -> Result<Outcome, Outcome> {

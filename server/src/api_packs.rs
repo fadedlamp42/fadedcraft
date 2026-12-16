@@ -278,6 +278,8 @@ async fn download_mrpack(State(state): State<AppState>, Path((id, number)): Path
 struct VerifyBody {
     /// repair what it can and verify the repaired revision (default on)
     autofix: Option<bool>,
+    /// the Fade conversation whose card started this; it is told when the verdict is in (`fade_reports`)
+    conversation_id: Option<String>,
 }
 
 async fn start_verification(
@@ -287,7 +289,9 @@ async fn start_verification(
 ) -> AppResult<Json<Value>> {
     let pack = state.database.get_pack(&id)?.ok_or_else(|| AppError::NotFound(format!("no pack {id}")))?;
     let revision = state.database.revision(&id, number)?.ok_or_else(|| AppError::NotFound(format!("no revision r{number}")))?;
-    let autofix = body.and_then(|Json(body)| body.autofix).unwrap_or(true);
+    let body = body.map(|Json(body)| body).unwrap_or_default();
+    let autofix = body.autofix.unwrap_or(true);
+    let report_to = body.conversation_id.filter(|id| !id.is_empty() && id.len() <= 40);
     let mut server = Server::hosted(
         format!("verify {} r{number}", pack.name),
         revision.lockfile.game_version.clone(),
@@ -306,7 +310,7 @@ async fn start_verification(
     server.autofix = false;
     server.backup_interval_hours = 0;
     state.database.insert_server(&server)?;
-    tokio::spawn(verify::verify(state.clone(), pack, revision, server.clone(), autofix));
+    tokio::spawn(verify::verify(state.clone(), pack, revision, server.clone(), autofix, report_to));
     Ok(Json(json!({ "started": true, "server_id": server.id, "autofix": autofix })))
 }
 

@@ -12,6 +12,10 @@
 //! passes once the server logs it joining and it is still in STAY later. one
 //! check runs at a time: a client with a big pack needs about 8 GB.
 //!
+//! what the client wrote (its log, and its crash report when it crashed) is
+//! kept whole per revision (`preflight_evidence`); the verdict itself carries
+//! the part a person can act on (`crash_reading`).
+//!
 //! nothing is drawn, but every texture and model is still looked up, and a
 //! lookup that fails is logged. those lines are collected as missing assets:
 //! each one is a purple-and-black checkerboard (or an invisible model) for a
@@ -236,6 +240,7 @@ async fn run(state: &AppState, image: &str, pack: &Pack, revision: &Revision, se
         if let Some(joined) = joined_at {
             if joined.elapsed() >= STAY {
                 let log = std::fs::read_to_string(game.join("logs/latest.log")).unwrap_or_default();
+                crate::preflight_evidence::keep(&state.config, &revision.pack_id, revision.number, "client", &log);
                 let (missing_textures, missing_models) = missing_assets(&log);
                 note(format!("stayed in: the client side works ({} missing textures, {} missing models)", missing_textures.len(), missing_models.len())).await;
                 let join_seconds = (joined - started).as_secs_f64();
@@ -247,8 +252,17 @@ async fn run(state: &AppState, image: &str, pack: &Pack, revision: &Revision, se
     }
 }
 
-/// the client's own account of a failure: its crash report, else its log, else the container's output
-async fn evidence(state: &AppState, game: &Path, name: &str) -> Vec<String> {
+/// a crash report's lines up to its walkthrough: the description and every exception with its frames
+const REPORT_LINES_READ: usize = 400;
+
+/// the client's own account of a failure: its crash report, else its log, else the container's output.
+/// the report and the log are kept whole for this revision on the way (`preflight_evidence`)
+async fn evidence(state: &AppState, revision: &Revision, game: &Path, name: &str) -> Vec<String> {
+    let keep = |side: &str, text: &str| crate::preflight_evidence::keep(&state.config, &revision.pack_id, revision.number, side, text);
+    let log = std::fs::read_to_string(game.join("logs/latest.log")).ok();
+    if let Some(log) = &log {
+        keep("client", log);
+    }
     let crash_report = std::fs::read_dir(game.join("crash-reports"))
         .into_iter()
         .flatten()
@@ -257,9 +271,10 @@ async fn evidence(state: &AppState, game: &Path, name: &str) -> Vec<String> {
         .find(|path| path.extension().is_some_and(|extension| extension == "txt"))
         .and_then(|path| std::fs::read_to_string(path).ok());
     if let Some(report) = crash_report {
-        return report.lines().filter(|line| !line.trim().is_empty()).take(60).map(str::to_string).collect();
+        keep("crash", &report);
+        return report.lines().take_while(|line| !line.starts_with("A detailed walkthrough")).filter(|line| !line.trim().is_empty()).take(REPORT_LINES_READ).map(str::to_string).collect();
     }
-    if let Ok(log) = std::fs::read_to_string(game.join("logs/latest.log")) {
+    if let Some(log) = log {
         let lines: Vec<String> = log.lines().map(str::to_string).collect();
         return lines[lines.len().saturating_sub(200)..].to_vec();
     }
@@ -270,76 +285,75 @@ async fn evidence(state: &AppState, game: &Path, name: &str) -> Vec<String> {
             lines.extend(String::from_utf8_lossy(&message).lines().map(str::to_string));
         }
     }
+    keep("client", &lines.join("\n"));
     lines
 }
 
 async fn failed(state: &AppState, server: &Server, revision: &Revision, game: &Path, name: &str, reason: String) -> ClientCheck {
     // a moment for the crash report to be written
     tokio::time::sleep(Duration::from_secs(3)).await;
-    let lines = evidence(state, game, name).await;
+    let lines = evidence(state, revision, game, name).await;
     let tag = server.image_tag();
     let context = Context { lockfile: Some(&revision.lockfile), memory: CLIENT_HEAP, image_tag: &tag, default_image_tag: crate::docker::java_tag(&server.game_version), exit_code: None, stopping: false };
-    let diagnoses = diagnose(&lines, &context);
+    let diagnoses = diagnose(&lines, &context).into_iter().map(|diagnosis| in_players_terms(diagnosis, revision, &lines)).collect();
     state.hosting.note(&server.id, format!("[fadedcraft] client check failed: {reason}")).await;
-    ClientCheck { log_excerpt: excerpt(&lines), diagnoses, ..ClientCheck::with(ClientStatus::Failed, Some(reason)) }
+    ClientCheck { log_excerpt: crate::crash_reading::crash_excerpt(&lines), diagnoses, ..ClientCheck::with(ClientStatus::Failed, Some(reason)) }
+}
+
+/// the rules were written for servers, where "the Java is too old" is repaired by switching the server's
+/// Java. on a player's computer the same line means something else: the launcher runs the Java that
+/// Minecraft version ships with, so a mod built for a newer one crashes for every player. the server's
+/// wording ("the server runs java21. Switching the server to a newer Java fixes it") read as nonsense
+/// beside a client crash, and Fade told her "that diagnosis is on the test side, not your pack" (Aged r37)
+fn in_players_terms(diagnosis: Diagnosis, revision: &Revision, lines: &[String]) -> Diagnosis {
+    if diagnosis.id != "java_too_old" {
+        return diagnosis;
+    }
+    let lockfile = &revision.lockfile;
+    let usual = crate::diagnose::java_number(crate::docker::java_tag(&lockfile.game_version));
+    let named = crate::crash_reading::mods_named(lines, Some(lockfile));
+    let culprit = if named.is_empty() { "A mod".to_string() } else { named.join(", ") };
+    let fixes = crate::diagnose::mods_named_in(lines, Some(lockfile))
+        .into_iter()
+        .map(|entry| crate::diagnose::fix(format!("Remove {}", entry.title), crate::diagnose::FixAction::RemoveMod { project_id: entry.project_id.clone(), title: entry.title.clone() }, false))
+        .collect();
+    Diagnosis {
+        id: "java_too_new_for_players".into(),
+        title: "A mod is built for a newer Java than players' games run".into(),
+        explanation: format!(
+            "{culprit} is built for a newer Java than Minecraft {} runs on: launchers start this version with Java {usual}, so it crashes for every player the same way it crashed here. \
+             An older build of the mod, made for Java {usual}, fixes it for everyone (try the builds just before this one). Otherwise each player has to set their launcher to a newer Java, or the mod has to go.",
+            lockfile.game_version
+        ),
+        fixes,
+        ..diagnosis
+    }
 }
 
 /// what Fade is told about a revision's client check: whether players can get
 /// in, and the crash that stops them. "boots" alone is the server's half;
 /// on Aged r21 it read "verified" while every client crashed, and Fade told
 /// her "a real client joined it" and blamed her Java.
-pub fn for_fade(verification: Option<&crate::model::Verification>) -> serde_json::Value {
+pub fn for_fade(verification: Option<&crate::model::Verification>, lockfile: Option<&crate::model::Lockfile>) -> serde_json::Value {
     let Some(check) = verification.and_then(|verdict| verdict.client.as_ref()) else {
         return serde_json::json!({ "status": "not run", "meaning": "nobody has checked that players can join this revision yet" });
     };
+    let crash = crate::crash_reading::crash_excerpt(&check.log_excerpt);
     serde_json::json!({
         "status": check.status,
         "players_can_join": matches!(check.status, ClientStatus::Joined),
         "reason": check.reason,
-        "crash": excerpt(&check.log_excerpt),
+        "mods_named": crate::crash_reading::mods_named(&crash, lockfile),
+        "crash": crash,
         "diagnoses": check.diagnoses.iter().map(|diagnosis| diagnosis.title.clone()).collect::<Vec<_>>(),
         "missing_models": check.missing_models.len(),
         "missing_textures": check.missing_textures.len(),
     })
 }
 
-/// the part of a failure a person (or Fade) can act on. for a crash report:
-/// its description and every exception with its "Caused by" chain, keeping
-/// frames from mods and dropping the JDK's and the loader's own, which name
-/// no culprit. Aged r21's excerpt used to be 30 JDK frames from the middle of
-/// the report, without the `Can't load library` line or Particular's name.
-pub fn excerpt(lines: &[String]) -> Vec<String> {
-    let is_report = lines.first().is_some_and(|line| line.contains("Minecraft Crash Report"));
-    if !is_report {
-        return lines.iter().rev().take(30).rev().cloned().collect();
-    }
-    let internal_frame = |line: &str| {
-        let frame = line.trim_start();
-        frame.starts_with("at java.") || frame.starts_with("at jdk.") || frame.starts_with("at net.fabricmc.loader") || frame.starts_with("at knot//net.minecraft") || frame.starts_with("at net.minecraft")
-    };
-    lines
-        .iter()
-        .take_while(|line| !line.starts_with("A detailed walkthrough"))
-        .filter(|line| !internal_frame(line) && !line.trim_start().starts_with("..."))
-        .take(30)
-        .cloned()
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_crash_excerpt_keeps_the_cause_and_the_mods_not_the_jdk() {
-        let report = "---- Minecraft Crash Report ----\nDescription: Initializing game\njava.lang.RuntimeException: Could not execute entrypoint stage 'client' due to errors, provided by 'particular'\n\tat net.fabricmc.loader.impl.FabricLoaderImpl.lambda$invokeEntrypoints$0(FabricLoaderImpl.java:413)\nCaused by: java.lang.UnsatisfiedLinkError: Can't load library: /usr/lib/jvm/java-17-openjdk-amd64/lib/libawt_xawt.so\n\tat java.base/java.lang.ClassLoader.loadLibrary(ClassLoader.java:2398)\n\tat knot//com.chailotl.particular.Main.<clinit>(Main.java:50)\n\t... 6 more\nA detailed walkthrough of the error, its code path and all known details is as follows:\n-- Head --";
-        let lines: Vec<String> = report.lines().map(str::to_string).collect();
-        let kept = excerpt(&lines);
-        assert!(kept.iter().any(|line| line.contains("provided by 'particular'")));
-        assert!(kept.iter().any(|line| line.contains("Can't load library")));
-        assert!(kept.iter().any(|line| line.contains("com.chailotl.particular.Main")));
-        assert!(!kept.iter().any(|line| line.contains("java.base/") || line.contains("FabricLoaderImpl") || line.contains("-- Head --")));
-    }
 
     #[test]
     fn server_lines_say_when_the_client_joins_and_why_it_left() {

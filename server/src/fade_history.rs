@@ -11,7 +11,15 @@
 //!   with a note that the full answer can be asked for again;
 //! - what falls out of the budget is kept as one short running summary
 //!   (decisions, revisions saved, mods removed, servers moved), written by the
-//!   same cheap model only when enough new history has fallen out;
+//!   small model;
+//! - the window starts right after what the summary covers and STAYS there
+//!   until it no longer fits; then it jumps forward far enough to leave room
+//!   again (`plan`). it used to slide a little every round, which changed the
+//!   start of the request every round, and deepseek only gives its cached
+//!   price to a request that starts like the one before: on 12-15, 2.7M of
+//!   7M input tokens were billed in full. at the big model's prices that is
+//!   nearly the whole bill. a start that stands still also closes a hole: up
+//!   to nine messages used to be in neither the summary nor the window;
 //! - each round records what it sent (`fade_context`), readable in the log.
 //! - screenshots are sent as pictures only in the newest few turns; older
 //!   ones become a one-line note, since every image costs tokens every round.
@@ -50,8 +58,8 @@ const IMAGE_TURNS: usize = 3;
 const IMAGE_REFERENCE_PREFIX: &str = "fade-image:";
 /// an older tool result keeps this many characters
 const TRIMMED_TOOL_RESULT_CHARACTERS: usize = 600;
-/// how many messages may fall out of the budget before the summary is rewritten
-const SUMMARY_EVERY_MESSAGES: i64 = 10;
+/// when the window no longer fits, it restarts at this share of the budget, so the next overflow is many rounds away
+const REFILL_PERCENT: usize = 60;
 /// how far back a conversation is read at all
 const MESSAGES_READ: i64 = 400;
 
@@ -159,6 +167,30 @@ pub fn window(stored: &[Stored], budget: usize) -> Window {
     }
 }
 
+/// what one round sends and what has to be summarized first
+#[derive(Debug, PartialEq)]
+pub struct Plan {
+    pub window: Window,
+    /// messages that just fell out of the window and are not in the summary yet, oldest first
+    pub to_summarize: Vec<Stored>,
+    /// the id the summary covers through once `to_summarize` is in it
+    pub covered_through: i64,
+}
+
+/// the window for a conversation whose summary covers messages through `covered`: everything after it while
+/// that fits, otherwise a fresh start further on with the messages in between handed back for the summary
+pub fn plan(stored: &[Stored], covered: i64, budget: usize) -> Plan {
+    let after: Vec<Stored> = stored.iter().filter(|message| message.id > covered).cloned().collect();
+    let whole = window(&after, budget);
+    if whole.left_out_count == 0 {
+        return Plan { window: whole, to_summarize: vec![], covered_through: covered };
+    }
+    let restarted = window(&after, budget * REFILL_PERCENT / 100);
+    let covered_through = restarted.left_out_through.unwrap_or(covered);
+    let to_summarize = after.into_iter().filter(|message| message.id <= covered_through).collect();
+    Plan { window: restarted, to_summarize, covered_through }
+}
+
 fn read(state: &AppState, conversation_id: &str) -> Vec<Stored> {
     let rows: Vec<Stored> = state
         .database
@@ -210,25 +242,24 @@ fn summary_request(previous: Option<&str>, left_out: &[Stored]) -> Vec<Value> {
 /// the messages for one round: summary (when history fell out), then the window. writes the summary and the round's stats.
 pub async fn for_round(state: &AppState, conversation_id: &str) -> Vec<Value> {
     let stored = read(state, conversation_id);
-    let window = window(&stored, HISTORY_TOKEN_BUDGET);
     let mut summary = stored_summary(state, conversation_id);
-    if let Some(left_out_through) = window.left_out_through {
-        let covered = summary.as_ref().map(|(through, _)| *through).unwrap_or(0);
-        if left_out_through - covered >= SUMMARY_EVERY_MESSAGES || (summary.is_none() && window.left_out_count > 0) {
-            let new_messages: Vec<Stored> = stored.iter().filter(|message| message.id > covered && message.id <= left_out_through).cloned().collect();
-            let request = summary_request(summary.as_ref().map(|(_, text)| text.as_str()), &new_messages);
-            if let Some(text) = crate::fade::summarize(state, conversation_id, &request).await {
-                let _ = state.database.with(|c| {
-                    c.execute(
-                        "INSERT INTO fade_summaries (conversation_id, through_message_id, summary, updated_at) VALUES (?1, ?2, ?3, ?4)
-                         ON CONFLICT(conversation_id) DO UPDATE SET through_message_id = ?2, summary = ?3, updated_at = ?4",
-                        params![conversation_id, left_out_through, text, chrono::Utc::now().to_rfc3339()],
-                    )
-                });
-                summary = Some((left_out_through, text));
-            }
+    let covered = summary.as_ref().map(|(through, _)| *through).unwrap_or(0);
+    let plan = plan(&stored, covered, HISTORY_TOKEN_BUDGET);
+    if !plan.to_summarize.is_empty() {
+        let request = summary_request(summary.as_ref().map(|(_, text)| text.as_str()), &plan.to_summarize);
+        if let Some(text) = crate::fade::summarize(state, conversation_id, &request).await {
+            let _ = state.database.with(|c| {
+                c.execute(
+                    "INSERT INTO fade_summaries (conversation_id, through_message_id, summary, updated_at) VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(conversation_id) DO UPDATE SET through_message_id = ?2, summary = ?3, updated_at = ?4",
+                    params![conversation_id, plan.covered_through, text, chrono::Utc::now().to_rfc3339()],
+                )
+            });
+            summary = Some((plan.covered_through, text));
         }
     }
+    let window = plan.window;
+    let left_out = stored.len() - window.messages.len();
     let _ = state.database.with(|c| {
         c.execute(
             "INSERT INTO fade_context (conversation_id, history_tokens, messages_sent, messages_left_out, tool_results_trimmed, summarized_through, created_at)
@@ -237,7 +268,7 @@ pub async fn for_round(state: &AppState, conversation_id: &str) -> Vec<Value> {
                 conversation_id,
                 window.tokens as i64,
                 window.messages.len() as i64,
-                window.left_out_count as i64,
+                left_out as i64,
                 window.tool_results_trimmed as i64,
                 summary.as_ref().map(|(through, _)| *through),
                 chrono::Utc::now().to_rfc3339()
@@ -245,24 +276,42 @@ pub async fn for_round(state: &AppState, conversation_id: &str) -> Vec<Value> {
         )
     });
     let mut messages = Vec::new();
-    if let (Some((_, text)), true) = (&summary, window.left_out_count > 0) {
+    if let (Some((_, text)), true) = (&summary, left_out > 0) {
         messages.push(json!({ "role": "system", "content": format!("Earlier in this conversation (summary, older messages are not shown): {text}") }));
     }
-    messages.extend(window.messages.into_iter().map(|message| resolve_images(state, message)));
+    for message in window.messages {
+        messages.push(resolve_images(state, conversation_id, message).await);
+    }
     messages
 }
 
-/// picture parts pointing at stored images become data urls; a missing image becomes a note
-fn resolve_images(state: &AppState, mut message: Value) -> Value {
+/// picture parts pointing at stored images become data urls for a model that reads images, and a helper's
+/// reading of the picture, in words, for one that does not; a missing image becomes a note
+async fn resolve_images(state: &AppState, conversation_id: &str, mut message: Value) -> Value {
+    let sees = crate::fade_model::facts(&state.config.ai_model).reads_images;
     let Some(parts) = message["content"].as_array_mut() else { return message };
     for part in parts.iter_mut() {
-        let Some(reference) = part["image_url"]["url"].as_str().and_then(|url| url.strip_prefix(IMAGE_REFERENCE_PREFIX)) else { continue };
-        *part = match crate::fade_images::data_url(state, reference) {
-            Some(url) => json!({ "type": "image_url", "image_url": { "url": url } }),
-            None => json!({ "type": "text", "text": "(a screenshot that is no longer stored)" }),
+        let Some(reference) = part["image_url"]["url"].as_str().and_then(|url| url.strip_prefix(IMAGE_REFERENCE_PREFIX)).map(String::from) else { continue };
+        *part = match (sees, crate::fade_images::data_url(state, &reference)) {
+            (_, None) => json!({ "type": "text", "text": "(a screenshot that is no longer stored)" }),
+            (true, Some(url)) => json!({ "type": "image_url", "image_url": { "url": url } }),
+            (false, Some(_)) => json!({ "type": "text", "text": read_for_him(crate::fade_images::described(state, conversation_id, &reference).await) }),
         };
     }
+    if !sees {
+        // a model that takes only text gets one string, not a list of parts
+        let words: Vec<&str> = parts.iter().filter_map(|part| part["text"].as_str()).collect();
+        message["content"] = json!(words.join("\n\n"));
+    }
     message
+}
+
+/// how a screenshot reaches a chat model that cannot look at it
+fn read_for_him(reading: Option<String>) -> String {
+    match reading {
+        Some(words) => format!("(they attached a screenshot. you cannot look at pictures yourself; a helper that can read it for you, and this is everything it saw:)\n{words}"),
+        None => "(they attached a screenshot, and it could not be read for you. say so, and ask them to type the words in it)".into(),
+    }
 }
 
 /// the newest rounds' stats, for the log
@@ -340,6 +389,31 @@ mod tests {
     }
 
     #[test]
+    fn the_window_start_stands_still_until_it_overflows_then_jumps_and_nothing_is_lost() {
+        let turns = |count: i64| -> Vec<Stored> { (0..count).flat_map(|n| turn(n * 4 + 1, &"y".repeat(600))).collect() };
+        // while everything after the summary fits, the request starts at the same message every round
+        let small = plan(&turns(6), 0, 4_000);
+        assert!(small.to_summarize.is_empty());
+        let grown = plan(&turns(7), 0, 4_000);
+        assert_eq!(small.window.messages[0], grown.window.messages[0], "the start did not move as a turn was added");
+        assert_eq!(grown.covered_through, 0);
+        // once it no longer fits it restarts at part of the budget, so the next overflow is many rounds away
+        let stored = turns(40);
+        let overflowed = plan(&stored, 0, 4_000);
+        assert!(overflowed.window.tokens <= 4_000 * REFILL_PERCENT / 100, "{}", overflowed.window.tokens);
+        assert_eq!(overflowed.window.messages[0]["role"], "user");
+        // every message is either handed to the summary or sent: none is in neither
+        assert_eq!(overflowed.to_summarize.len() + overflowed.window.messages.len(), stored.len());
+        assert_eq!(overflowed.to_summarize.last().unwrap().id, overflowed.covered_through);
+        // and with that summary written, the next rounds start where this one did
+        let mut later = stored.clone();
+        later.extend(turn(40 * 4 + 1, "small"));
+        let next = plan(&later, overflowed.covered_through, 4_000);
+        assert!(next.to_summarize.is_empty());
+        assert_eq!(next.window.messages[0], overflowed.window.messages[0]);
+    }
+
+    #[test]
     fn screenshots_are_pictures_while_recent_and_notes_once_old() {
         let mut stored: Vec<Stored> = (0..5).flat_map(|n| turn(n * 4 + 1, "small")).collect();
         stored[0].images = vec!["old1".into()];
@@ -351,6 +425,13 @@ mod tests {
         assert_eq!(parts.len(), 3);
         assert_eq!(parts[1]["image_url"]["url"], "fade-image:new1");
         assert!(window.tokens > 2 * crate::fade_images::ESTIMATED_TOKENS_PER_IMAGE, "pictures count toward the budget");
+    }
+
+    #[test]
+    fn a_screenshot_reaches_a_blind_model_as_a_helpers_reading_or_an_honest_note() {
+        let read = read_for_him(Some("Prism Launcher. Error: Could not find or load main class".into()));
+        assert!(read.contains("a helper that can read it for you") && read.ends_with("Could not find or load main class"));
+        assert!(read_for_him(None).contains("could not be read for you"));
     }
 
     #[test]

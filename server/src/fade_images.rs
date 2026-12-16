@@ -1,7 +1,10 @@
 //! screenshots people attach to a message for Fade.
 //!
-//! deepseek's flash model reads images, so a person stuck on a launcher
-//! screen can show it instead of describing it. the browser shrinks each
+//! a person stuck on a launcher screen can show it instead of describing it.
+//! of deepseek's models only flash reads images, and Fade chats through the
+//! big one since 12-15, which does not: so a screenshot is read once by the
+//! small model (`described`), its words are kept beside the image, and the
+//! chat model is given those words, marked as a helper's reading. the browser shrinks each
 //! image before sending (`web/src/components/fade/attachImages.ts`); here the
 //! bytes are checked by their magic number (never trusting the declared
 //! type), stored as files under `<data>/fade-images/`, and named on the
@@ -94,6 +97,33 @@ pub fn load(state: &AppState, id: &str) -> Option<(Vec<u8>, &'static str)> {
 pub fn data_url(state: &AppState, id: &str) -> Option<String> {
     let (bytes, mime) = load(state, id)?;
     Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
+const READING_INSTRUCTIONS: &str = "You read screenshots for an assistant that cannot see pictures. Say what this one shows: which app or window it is, \
+and every piece of text in it exactly as written (error messages, mod names, version numbers, file paths, button labels), in reading order. \
+Do not guess at anything that is not visible, and do not give advice. At most 250 words.";
+
+/// what a stored screenshot shows, in words, for a chat model that cannot look at pictures. read once by the
+/// small model (which can) and kept as `<id>.txt` beside the image; None when it could not be read
+pub async fn described(state: &AppState, conversation_id: &str, id: &str) -> Option<String> {
+    if !is_image_id(id) {
+        return None;
+    }
+    let kept = directory(state).join(format!("{id}.txt"));
+    if let Ok(words) = std::fs::read_to_string(&kept) {
+        return Some(words);
+    }
+    if !crate::fade_model::facts(&state.config.ai_small_model).reads_images {
+        return None;
+    }
+    let picture = data_url(state, id)?;
+    let request = [
+        serde_json::json!({ "role": "system", "content": READING_INSTRUCTIONS }),
+        serde_json::json!({ "role": "user", "content": [{ "type": "image_url", "image_url": { "url": picture } }] }),
+    ];
+    let words = crate::fade::small_completion(state, conversation_id, "image", &request, 500).await?;
+    let _ = std::fs::write(&kept, &words);
+    Some(words)
 }
 
 /// `GET /api/fade/images/{id}`: redraws a screenshot in a chat read back from the log

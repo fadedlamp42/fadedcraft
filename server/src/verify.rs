@@ -12,6 +12,11 @@
 //! and answered a server list ping. the client half (`client_check.rs`) then
 //! has a real client with the same pack join that server and stay in; its
 //! result is a second verdict beside the first, `Verification::client`.
+//!
+//! each revision's server log is kept whole beside its verdict
+//! (`preflight_evidence`), and a pre-flight started from one of Fade's cards
+//! tells that chat when it is over (`fade_reports`): nobody has to come back
+//! and ask.
 
 use std::time::{Duration, Instant};
 
@@ -66,12 +71,21 @@ pub fn larger_memory(a: &str, b: &str) -> String {
     if gigabytes(b) > gigabytes(a) { b.to_string() } else { a.to_string() }
 }
 
-/// run in the background; each verdict lands on its revision row
-pub async fn verify(state: AppState, mut pack: Pack, mut revision: Revision, mut server: Server, autofix: bool) {
+/// the verification server's whole log so far, kept beside the revision's verdict
+async fn keep_server_log(state: &AppState, revision: &Revision, server: &Server) {
+    let log = state.hosting.log_tail(&server.id, crate::hosting::LOG_LINES_KEPT).await.join("\n");
+    crate::preflight_evidence::keep(&state.config, &revision.pack_id, revision.number, "server", &log);
+}
+
+/// run in the background; each verdict lands on its revision row.
+/// `report_to`: the Fade conversation whose card started this, told when the last verdict is in
+pub async fn verify(state: AppState, mut pack: Pack, mut revision: Revision, mut server: Server, autofix: bool, report_to: Option<String>) {
     let mut repairs: Vec<String> = Vec::new();
     let mut tried: Vec<String> = Vec::new();
+    let asked_for = revision.number;
     let _ = state.database.set_verification(&pack.id, revision.number, &verdict(VerificationStatus::Running, None, vec![], &server));
     loop {
+        crate::preflight_evidence::start(&state.config, &pack.id, revision.number);
         server.memory = larger_memory(&server.memory, pack.hints.memory.as_deref().unwrap_or(""));
         server.java_tag = pack.hints.java_tag.clone().or(server.java_tag.clone());
         let mut result = boot_once(&state.hosting, &pack, &revision, &server).await;
@@ -80,9 +94,12 @@ pub async fn verify(state: AppState, mut pack: Pack, mut revision: Revision, mut
             // the server half is proven: say so while the client half runs against the same server
             let _ = state.database.set_verification(&pack.id, revision.number, &Verification { status: VerificationStatus::Running, ..result.clone() });
             result.client = Some(crate::client_check::join(&state, &pack, &revision, &server).await);
+            // after the client half, so the log holds the join (or the disconnect) too
+            keep_server_log(&state, &revision, &server).await;
             let _ = state.database.set_verification(&pack.id, revision.number, &result);
             break;
         }
+        keep_server_log(&state, &revision, &server).await;
         let lines = evidence_lines(&state, &server.id).await;
         let status = state.hosting.status(&server.id).await;
         let tag = server.image_tag();
@@ -124,6 +141,9 @@ pub async fn verify(state: AppState, mut pack: Pack, mut revision: Revision, mut
     let _ = state.database.delete_server(&server.id);
     keep_warm_then_delete(state.clone(), server.id.clone());
     tracing::info!(pack = %pack.id, revision = revision.number, repairs = repairs.len(), "verification finished");
+    if let Some(conversation_id) = report_to {
+        tokio::spawn(crate::fade_reports::preflight_finished(state.clone(), conversation_id, pack.id.clone(), asked_for, revision.number));
+    }
 }
 
 /// how long a finished verification's installed files stay on disk, so a repair

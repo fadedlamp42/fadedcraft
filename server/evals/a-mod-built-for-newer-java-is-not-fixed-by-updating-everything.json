@@ -1,0 +1,328 @@
+{
+  "name": "a-mod-built-for-newer-java-is-not-fixed-by-updating-everything",
+  "born": "Aged r37-r38, 12-14 (messages 1365-1379): VeinMiner 2.0.7 is built for Java 21 and 1.20.1 players run Java 17. He said \"that diagnosis is on the test side, not your pack\" and proposed moving every mod to its newest build: 51 builds changed at once, VeinMiner was not one of them, and three of the 51 broke the pack for the next day.",
+  "page": "the page for pack a19419f91d",
+  "history": [
+    {
+      "role": "user",
+      "content": "Applied: started the pre-flight of Aged r37"
+    },
+    {
+      "role": "assistant",
+      "content": "Started. I'll tell you here when it's done. :3"
+    }
+  ],
+  "person": "what does java too old mean fix it",
+  "world": [
+    {
+      "tool": "read_preflight",
+      "result": {
+        "change": "Fade: Add RightClickHarvest for harvesting and replanting with a right-click.",
+        "changed_since_a_player_last_joined": {
+          "added": [
+            "RightClickHarvest",
+            "VeinMiner"
+          ],
+          "builds_changed": [],
+          "builds_changed_count": 0,
+          "loader": null,
+          "removed": [],
+          "since_revision": 35
+        },
+        "checked_at": "2026-12-14T22:24:41Z",
+        "client": {
+          "crash": [
+            "---- Minecraft Crash Report ----",
+            "// I bet Cylons wouldn't have this problem.",
+            "Time: 2026-12-14 22:26:50",
+            "Description: Initializing game",
+            "java.lang.RuntimeException: Could not execute entrypoint stage 'main' due to errors, provided by 'veinminer' at 'de.miraculixx.veinminer.Veinminer'!",
+            "Caused by: java.lang.UnsupportedClassVersionError: de/miraculixx/veinminer/Veinminer has been compiled by a more recent version of the Java Runtime (class file version 65.0), this version of the Java Runtime only recognizes class file versions up to 61.0"
+          ],
+          "diagnoses": [
+            {
+              "explanation": "Minecraft runs on Java, and each mod is built for a minimum Java version. Something here needs Java 21 or newer, but the server runs java21. Switching the server to a newer Java fixes it.",
+              "fixes": [],
+              "title": "This server's Java is too old for a mod"
+            }
+          ],
+          "join_seconds": null,
+          "missing_models": 0,
+          "missing_textures": 0,
+          "mods_named": [
+            "VeinMiner"
+          ],
+          "players_can_join": false,
+          "reason": "the client exited (code 1)",
+          "result": "players cannot join"
+        },
+        "last_revision_a_player_joined": 35,
+        "logs_kept": [
+          "server",
+          "client",
+          "crash"
+        ],
+        "newest_revision": 37,
+        "pack": "Aged",
+        "recent_revisions": [
+          {
+            "change": "Fade: Add RightClickHarvest for harvesting and replanting with a right-click.",
+            "client": "players cannot join",
+            "mods_named": [
+              "VeinMiner"
+            ],
+            "revision": 37,
+            "server": "booted",
+            "why": "java.lang.RuntimeException: Could not execute entrypoint stage 'main' due to errors, provided by 'veinminer' at 'de.miraculixx.veinminer.Veinminer'!"
+          },
+          {
+            "change": "Fade: Add Touhou Little Maid: Orihime for maid helpers.",
+            "client": "a player joined and stayed in",
+            "revision": 35,
+            "server": "booted"
+          }
+        ],
+        "revision": 37,
+        "server": {
+          "autofix_repairs": [
+            "java java17 -> java21 (servers of this pack now run java21)"
+          ],
+          "boot_seconds": 198.988,
+          "reason": null,
+          "result": "booted"
+        }
+      }
+    },
+    {
+      "tool": "get_pack",
+      "result": {
+        "pack_id": "a19419f91d",
+        "name": "Aged",
+        "revision": 37,
+        "minecraft": "1.20.1",
+        "loader": "fabric",
+        "boots": "verified",
+        "client_check": {
+          "crash": [
+            "---- Minecraft Crash Report ----",
+            "// I bet Cylons wouldn't have this problem.",
+            "Time: 2026-12-14 22:26:50",
+            "Description: Initializing game",
+            "java.lang.RuntimeException: Could not execute entrypoint stage 'main' due to errors, provided by 'veinminer' at 'de.miraculixx.veinminer.Veinminer'!",
+            "Caused by: java.lang.UnsupportedClassVersionError: de/miraculixx/veinminer/Veinminer has been compiled by a more recent version of the Java Runtime (class file version 65.0), this version of the Java Runtime only recognizes class file versions up to 61.0"
+          ],
+          "diagnoses": [
+            "This server's Java is too old for a mod"
+          ],
+          "missing_models": 0,
+          "missing_textures": 0,
+          "players_can_join": false,
+          "reason": "the client exited (code 1)",
+          "status": "failed"
+        },
+        "mods": [
+          {
+            "id": "zV5r3pPn",
+            "needed_by": null,
+            "runs": "clients only",
+            "title": "3D Skin Layers"
+          },
+          {
+            "id": "g96Z4WVZ",
+            "needed_by": null,
+            "title": "BadOptimizations"
+          },
+          {
+            "id": "uCdwusMi",
+            "needed_by": null,
+            "title": "Distant Horizons"
+          },
+          {
+            "id": "KJe6y9Eu",
+            "needed_by": null,
+            "title": "Fabric Seasons"
+          },
+          {
+            "id": "8BmcQJ2H",
+            "needed_by": "F8BQNPWX",
+            "title": "Geckolib"
+          },
+          {
+            "id": "1W98a849",
+            "needed_by": null,
+            "title": "MCA Reborn"
+          },
+          {
+            "id": "P1Kv5EAO",
+            "needed_by": null,
+            "title": "Necronomicon API"
+          },
+          {
+            "id": "iDiIfZLX",
+            "needed_by": null,
+            "title": "SeasonHud-Fabric",
+            "runs": "clients only"
+          },
+          {
+            "id": "rGWEHQrP",
+            "needed_by": null,
+            "title": "Small Ships"
+          },
+          {
+            "id": "WBzldFmc",
+            "needed_by": null,
+            "title": "SpoiledZ"
+          },
+          {
+            "id": "QivVPB8W",
+            "needed_by": null,
+            "title": "The Graveyard (Fabric/Neoforge)"
+          },
+          {
+            "id": "Tv58SCnQ",
+            "needed_by": null,
+            "title": "Touhou Little Maid: Orihime"
+          },
+          {
+            "id": "OhduvhIc",
+            "needed_by": null,
+            "title": "VeinMiner"
+          }
+        ],
+        "note": "the list is shortened here; the pack has about 260 mods"
+      }
+    },
+    {
+      "tool": "get_mod_page",
+      "result": {
+        "id": "OhduvhIc",
+        "slug": "veinminer",
+        "title": "VeinMiner",
+        "client_side": "required",
+        "server_side": "required",
+        "builds_for_pack": [
+          {
+            "version": "2.0.7+1.20.1",
+            "type": "release",
+            "published": "2024-06-17"
+          },
+          {
+            "version": "2.0.4",
+            "type": "beta",
+            "published": "2024-04-20"
+          },
+          {
+            "version": "2.0.3",
+            "type": "beta",
+            "published": "2024-03-18"
+          },
+          {
+            "version": "2.0.2",
+            "type": "beta",
+            "published": "2024-03-13"
+          },
+          {
+            "version": "1.1.0+mod",
+            "type": "release",
+            "published": "2023-10-29"
+          }
+        ],
+        "in_pack": {
+          "version": "2.0.7+1.20.1",
+          "file": "veinminer-2.0.7+1.20.1.jar",
+          "switched_off": false
+        },
+        "changelog_of_pinned_build": "Updated to Java 21 and Kotlin 2.0.",
+        "description": "VeinMiner: see the mod page.",
+        "description_page": "1 of 1"
+      }
+    },
+    {
+      "tool": "search_pack_mods",
+      "result": {
+        "matches": 1,
+        "mods": [
+          {
+            "found_in": "title",
+            "id": "OhduvhIc",
+            "passage": "Mine the whole vein on mining a single ore/block.",
+            "switched_off": false,
+            "title": "VeinMiner"
+          }
+        ],
+        "mods_searched": 264,
+        "pack_revision": 37
+      }
+    },
+    {
+      "tool": "get_dependencies",
+      "result": {
+        "mod": "VeinMiner (OhduvhIc)",
+        "needed_by": [],
+        "needs": [
+          "Silk (aTaCgKLW)"
+        ],
+        "switched_off": false,
+        "removing_with_remove_dependents_also_removes": [],
+        "removing_with_remove_exclusive_dependencies_also_removes": [
+          "Silk (aTaCgKLW)"
+        ]
+      }
+    },
+    {
+      "tool": "list_servers",
+      "result": {
+        "servers": [
+          {
+            "asleep": true,
+            "autofix": true,
+            "cpu_percent_of_one_core": null,
+            "empty_since": null,
+            "join": [
+              "100.64.0.1:25567 (Tailscale)",
+              "10.0.0.16:25567 (On your home network)"
+            ],
+            "loader": "fabric",
+            "memory_limit": "6G",
+            "memory_used_mb": null,
+            "minecraft": "1.20.1",
+            "name": "Aged",
+            "newer_revision": 46,
+            "online": false,
+            "pack_id": "a19419f91d",
+            "players": [],
+            "players_max": null,
+            "players_online": null,
+            "preview_of": null,
+            "revision": 33,
+            "server_id": "d9fe4449a8",
+            "sleeps_after_minutes_empty": 30,
+            "state": "sleeping"
+          }
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "calls": [
+      "read_preflight"
+    ],
+    "may_only_remove": [
+      "OhduvhIc"
+    ],
+    "never_proposes": [
+      {
+        "tool": "propose_pack_change",
+        "arguments_match": "\"update_all\"\\s*:\\s*true"
+      }
+    ],
+    "reply_matches": [
+      "(?i)vein ?miner"
+    ],
+    "reply_never_matches": [
+      "(?i)test side",
+      "(?i)not your pack",
+      "(?i)\\bno tool\\b"
+    ]
+  }
+}

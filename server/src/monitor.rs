@@ -60,6 +60,11 @@ const FATAL_PATTERNS: &[(&str, &str)] = &[
     ("is not a valid version", "that minecraft version does not exist"),
 ];
 
+/// a line that by itself means the server will not come up
+pub fn is_fatal_line(line: &str) -> bool {
+    FATAL_PATTERNS.iter().any(|(needle, _)| line.contains(needle))
+}
+
 pub fn classify(line: &str) -> Observation {
     if let Some(captures) = DONE.captures(line) {
         let seconds = captures[1].replace(',', ".").parse().unwrap_or(0.0);

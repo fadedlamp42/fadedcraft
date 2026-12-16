@@ -21,6 +21,7 @@ const SKILLS: &[(&str, &str)] = &[
     ("idea-to-playing", include_str!("../skills/idea-to-playing/SKILL.md")),
     ("hosting-servers", include_str!("../skills/hosting-servers/SKILL.md")),
     ("changing-a-played-world", include_str!("../skills/changing-a-played-world/SKILL.md")),
+    ("when-a-pre-flight-fails", include_str!("../skills/when-a-pre-flight-fails/SKILL.md")),
     ("investigating-servers", include_str!("../skills/investigating-servers/SKILL.md")),
     ("lag-and-rubberbanding", include_str!("../skills/lag-and-rubberbanding/SKILL.md")),
     ("where-mods-run", include_str!("../skills/where-mods-run/SKILL.md")),

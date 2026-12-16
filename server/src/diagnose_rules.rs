@@ -24,6 +24,8 @@ pub const RULES: &[Rule] = &[
     crate::diagnose_mods::forge_dependency,
     crate::diagnose_mods::incompatible_mods,
     crate::diagnose_mods::duplicate_mods,
+    crate::diagnose_crashes::mod_crashed_starting,
+    crate::diagnose_crashes::crashed_in_a_mods_patch,
     crate::diagnose_mods::mixin_failure,
     watchdog,
     world_unreadable,

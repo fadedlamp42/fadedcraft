@@ -4,7 +4,11 @@
 //! the rules:
 //!   - a pinned version is kept whenever it still runs on the target, so
 //!     adding one mod never silently upgrades the others
-//!   - otherwise the newest release wins (then beta, then alpha)
+//!   - otherwise the newest release wins (then beta, then alpha), unless the
+//!     build the pack already runs was published after it: an update never
+//!     goes back in time. Aged ran Fabric Seasons 2.4.2-BETA (a beta, newer
+//!     than the last release); "update everything" (r38, 12-14) moved it back
+//!     to release 2.3, and SeasonHud, which needs the beta, refused the pack
 //!   - required dependencies are followed recursively and recorded with the
 //!     project that needed them; optional and embedded ones are not installed
 //!   - a mod the pack ships switched off (`.jar.disabled`) is never loaded by
@@ -97,15 +101,25 @@ fn pack_mod(project: &Project, version: &Version, required_by: Option<String>) -
     })
 }
 
+/// the build the pack runs now, when it was published after the one an update would pick
+fn newer_than_the_pick(running: Option<&String>, pick: &Option<Version>, candidates: &[Version]) -> Option<Version> {
+    let running = candidates.iter().find(|version| Some(&version.id) == running)?;
+    let pick = pick.as_ref()?;
+    (running.date_published > pick.date_published).then(|| running.clone())
+}
+
 /// resolve `chosen` project ids for a target. `pins` maps project id to a
 /// version id to keep when it still fits (usually the previous lockfile);
-/// `switched_off` names projects the pack ships disabled.
+/// `running` maps project id to the version id the pack runs now, which an
+/// unpinned mod never moves back from; `switched_off` names projects the pack
+/// ships disabled.
 pub async fn resolve<S: Source>(
     source: &S,
     game_version: &str,
     loader: Loader,
     chosen: &[String],
     pins: &HashMap<String, String>,
+    running: &HashMap<String, String>,
     switched_off: &HashSet<String>,
 ) -> AppResult<Resolution> {
     let loader_name = loader.modrinth_name();
@@ -133,9 +147,10 @@ pub async fn resolve<S: Source>(
         }
         let candidates = source.compatible_versions(&project.id, game_version, loader_name).await?;
         let pinned = pins.get(&project.id).or(wanted_version.as_ref());
-        let chosen_version = pinned
-            .and_then(|pin| candidates.iter().find(|version| &version.id == pin).cloned())
-            .or_else(|| best_version(candidates));
+        let chosen_version = pinned.and_then(|pin| candidates.iter().find(|version| &version.id == pin).cloned()).or_else(|| {
+            let pick = best_version(candidates.clone());
+            newer_than_the_pick(running.get(&project.id), &pick, &candidates).or(pick)
+        });
         let Some(version) = chosen_version else {
             unavailable.push(Unavailable {
                 project_id: project.id.clone(),

@@ -274,7 +274,8 @@ pub async fn propose<S: Source>(
     for project_id in &edit.unpin {
         pins.remove(project_id);
     }
-    let mut resolution = resolve(source, &game_version, loader, &chosen, &pins, &switched_off(&before)).await?;
+    let running: HashMap<String, String> = before.mods.iter().map(|m| (m.project_id.clone(), m.version_id.clone())).collect();
+    let mut resolution = resolve(source, &game_version, loader, &chosen, &pins, &running, &switched_off(&before)).await?;
     let same_target = before.game_version == game_version && before.loader == loader;
     if same_target && !edit.update_all {
         keep_pinned_files_modrinth_cannot_relist(&before, &edit.remove, &mut resolution);

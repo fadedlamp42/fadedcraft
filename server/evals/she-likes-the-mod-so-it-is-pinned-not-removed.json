@@ -1,0 +1,548 @@
+{
+  "name": "she-likes-the-mod-so-it-is-pinned-not-removed",
+  "born": "Aged r38-r40, 12-15 (messages 1383-1405): SeasonHud refused the pack's Fabric Seasons. She said \"no no i like season\" and \"do what you thinks best\"; he said \"I have no tool to pin a single mod's file\" and removed SeasonHud. The app could pin all along, and r38's \"update everything\" was what had moved Fabric Seasons back from 2.4.2-BETA to 2.3.",
+  "page": "the page for pack a19419f91d",
+  "history": [
+    {
+      "role": "user",
+      "content": "check"
+    },
+    {
+      "role": "assistant",
+      "content": "r38 boots, but players can't join it: **SeasonHud** refuses to run alongside the pack's **Fabric Seasons** (it wants a newer Seasons than the pack has).\n\nTwo ways: drop SeasonHud, or get the two onto builds that accept each other. Want me to remove SeasonHud? :3"
+    },
+    {
+      "role": "user",
+      "content": "whats season hud"
+    },
+    {
+      "role": "assistant",
+      "content": "SeasonHud draws a little season indicator (spring/summer/etc.) on your HUD, from **Fabric Seasons**, which changes the world's seasons and crops."
+    },
+    {
+      "role": "user",
+      "content": "no no i like season"
+    },
+    {
+      "role": "assistant",
+      "content": "Got it: SeasonHud stays."
+    },
+    {
+      "role": "user",
+      "content": "which is better"
+    },
+    {
+      "role": "assistant",
+      "content": "Keeping both. Fabric Seasons does the gameplay and SeasonHud shows it, so the better route is getting them onto builds that accept each other."
+    }
+  ],
+  "person": "do what you thinks best",
+  "world": [
+    {
+      "tool": "read_preflight",
+      "result": {
+        "change": "Fade: Move every mod to its newest build so VeinMiner gets a Java-compatible one.",
+        "changed_since_a_player_last_joined": {
+          "added": [
+            "RightClickHarvest",
+            "VillagersTradingPlus",
+            "VeinMiner"
+          ],
+          "builds_changed": [
+            "MCA Reborn: 7.7.3+1.20.1 -> 7.7.5+1.20.1",
+            "Xaero's Minimap: fabric-1.20.1-26.5.0 -> fabric-1.20.1-26.6.0",
+            "Moog's Structure Lib (moogs_structures): 3.3.1 -> 4.1.1-fabric-1.20",
+            "Neruina - Ticking Entity Fixer: 3.3.3 -> 3.3.5",
+            "[EMF] Entity Model Features: 3.3.9-fabric-1.20.1 -> 3.3.16-fabric-1.20.1",
+            "ImmediatelyFast: 1.5.5+1.20.4-fabric -> 1.5.6+1.20.4-fabric",
+            "Geckolib: 4.8.4 -> 4.8.6",
+            "Simple Voice Chat: fabric-1.20.1-2.6.23 -> fabric-1.20.1-2.6.22",
+            "Cloth Config API: 11.1.136+fabric -> 11.1.165+fabric",
+            "[ETF] Entity Texture Features: 7.2.4-fabric-1.20.1 -> 7.2.9-fabric-1.20.1",
+            "Red’s More Structures: 1.0.8R+mod -> 1.1.3-fa-1.20.1",
+            "Almanac: 1.0.2 -> 1.26.11.1",
+            "Explorify: v1.6.5 -> v1.6.6",
+            "Fabric Language Kotlin: 1.14.1+kotlin.2.4.20 -> 1.14.4+kotlin.2.5.0",
+            "Fabric Seasons: 2.4.2-BETA+1.20 -> 2.3+1.20",
+            "Balm: 7.3.43+fabric-1.20.1 -> 7.3.44+fabric-1.20.1",
+            "Not Enough Animations: 1.12.4 -> 1.12.8",
+            "Entity Culling: 1.10.5 -> 1.12.3",
+            "Xaero's World Map: fabric-1.20.1-1.46.0 -> fabric-1.20.1-1.47.0",
+            "Fabric API: 0.92.12+1.20.1 -> 0.92.13+1.20.1",
+            "Puzzles Lib: v8.1.33-1.20.1-Fabric -> v8.1.36-1.20.1-Fabric",
+            "The Graveyard (Fabric/Neoforge): 3.1 -> 4.0.1+mc1.20.1-fabric",
+            "ShatterLib | OctoLib: 0.5.0.1 -> 0.5.0.2",
+            "Day Counter (Original): 1+mod -> 1.1mod",
+            "Raise Sound Limit Simplified: 1.1.15 -> 1.1.18",
+            "MRU: 1.0.40+1.20.1-fabric -> 1.0.41+1.20.1-fabric",
+            "Drip Sounds: 0.5.2+1.20.4-fabric -> 0.6.4+1.20.1-fabric",
+            "Touhou Little Maid: Orihime: 0.8.3-forge1.5.3+mc1.20.1 -> 0.8.4-forge1.5.3+mc1.20.1",
+            "Lithostitched: 1.4.11-fabric-1.20 -> 1.4.12-fabric-20.1",
+            "ATi Structures - Vanilla Edition: 1.4.5 -> 1.4.7",
+            "Gardener's Dream: 2.6+mod -> 2.6.1+mod",
+            "Immersive Armors: 1.7.2+1.20.1 -> 1.7.3+1.20.1",
+            "Scholar: 1.2.5.1 -> 1.2.11",
+            "BadOptimizations: 2.4.1 -> 3.0.1",
+            "Exposure: 1.7.16 -> 1.9.24",
+            "SeasonHud-Fabric: 1.20.1-2.0.10 -> 1.20.1-2.0.12",
+            "TerraBlender: 3.0.1.10 -> 3.0.1.11",
+            "Villages&Pillages: fabric-mc1.20.1-1.0.2 -> fabric-2.0.0+mc1.20.1",
+            "MNS - Moog's Nether Structures: 3.1.0 -> 3.2.0",
+            "Chef's Delight - Farmer's Delight Villagers: 1.0.4-fabric-1.20.1 -> 1.0.6-fa-1.20.1",
+            "No Chat Reports: Fabric-1.20.1-v2.2.3 -> Fabric-MC1.20.1-v2.2.6",
+            "EMI Loot: 0.7.9+1.20.1+fabric -> 0.7.10+1.20.1+fabric",
+            "MES - Moog's End Structures: 2.1.0 -> 2.2.0",
+            "Small Ships: 2.0.0-b1.4 -> 2.0.2-fabric-1.20.1",
+            "Traveler's Backpack: 1.20.1-9.1.55 -> 1.20.1-9.1.57",
+            "Moonlight Lib: 1.20-2.16.35-fabric -> 1.20-2.16.39-fabric",
+            "Distant Horizons: 3.3.0-1.20.1 -> 3.4.1-1.20.1",
+            "Let Me Despawn: 1.5.0 -> 1.26.11.1",
+            "Grim kingdoms: Lost structures & ruins Vanilla Edition: 2.0.0+mod -> 2.0.2+mod",
+            "3D Skin Layers: 1.11.3 -> 1.12.0",
+            "Spawn Animations: 1.11.5+mod -> 1.11.7+mod"
+          ],
+          "builds_changed_count": 51,
+          "loader": "0.19.5 -> 0.20.1",
+          "removed": [],
+          "since_revision": 35
+        },
+        "checked_at": "2026-12-14T22:35:44Z",
+        "client": {
+          "crash": [
+            "[22:36:14] [ForkJoinPool-1-worker-38/WARN]: Mod fairylights uses the version 1.1.5_fabric which isn't compatible with Loader's extended semantic version format (Could not parse version number component '5_fabric'!), SemVer is recommended for reliably evaluating dependencies and prioritizing newer version",
+            "[22:36:14] [ForkJoinPool-1-worker-15/WARN]: The mod \"tcdcommons\" contains invalid entries in its mod json:",
+            "- Unsupported root entry \"\" at line 27 column 4",
+            "- Unsupported root entry \"\" at line 27 column 198",
+            "- Unsupported root entry \"\" at line 29 column 4",
+            "- Unsupported root entry \"\" at line 29 column 24",
+            "[22:36:14] [ForkJoinPool-1-worker-16/WARN]: The mod \"candlelight\" contains invalid entries in its mod json:",
+            "- Unsupported root entry \"credits\" at line 10 column 12",
+            "[22:36:14] [ForkJoinPool-1-worker-45/WARN]: The mod \"bakery\" contains invalid entries in its mod json:",
+            "- Unsupported root entry \"credits\" at line 10 column 12",
+            "[22:36:14] [ForkJoinPool-1-worker-43/WARN]: The mod \"waterdripsound\" contains invalid entries in its mod json:",
+            "- Unsupported root entry \"//accessWidener\" at line 29 column 20",
+            "[22:36:14] [ForkJoinPool-1-worker-11/WARN]: Mod mr_dungeons_andtaverns uses the version 3.0.3.f which isn't compatible with Loader's extended semantic version format (Could not parse version number component 'f'!), SemVer is recommended for reliably evaluating dependencies and prioritizing newer version",
+            "[22:36:14] [ForkJoinPool-1-worker-15/WARN]: Mod simplehats uses the version 0.4.0a which isn't compatible with Loader's extended semantic version format (Could not parse version number component '0a'!), SemVer is recommended for reliably evaluating dependencies and prioritizing newer version",
+            "[22:36:15] [main/WARN]: Mod resolution failed",
+            "[22:36:15] [main/INFO]: Immediate reason: [NEG_HARD_DEP seasonhud 2.0.12 {breaks seasons @ [<2.4.2-BETA]}, ROOT_FORCELOAD_SINGLE seasonhud 2.0.12, ROOT_FORCELOAD_SINGLE seasons 2.3+1.20]",
+            "[22:36:15] [main/INFO]: Reason: [NEG_HARD_DEP seasonhud 2.0.12 {breaks seasons @ [<2.4.2-BETA]}]",
+            "[22:36:15] [main/INFO]: Fix: add [], remove [], replace [[seasonhud 2.0.12] -> add:seasonhud 1 ([(-∞,∞)])]",
+            "[22:36:15] [main/ERROR]: Incompatible mods found!",
+            "net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible with the game or each other!",
+            "A potential solution has been determined, this may resolve your problem:",
+            "\t - Replace mod 'SeasonHud' (seasonhud) 2.0.12 with any version that is compatible with:",
+            "\t\t - seasons 2.3+1.20",
+            "More details:",
+            "\t - Mod 'SeasonHud' (seasonhud) 2.0.12 is incompatible with any version before 2.4.2-BETA of mod 'Fabric Seasons' (seasons), yet a conflicting version is present: 2.3+1.20!",
+            "\tat net.fabricmc.loader.impl.FormattedException.ofLocalized(FormattedException.java:51) ~[fabric-loader-0.20.1.jar:?]",
+            "\tat net.fabricmc.loader.impl.FabricLoaderImpl.load(FabricLoaderImpl.java:207) ~[fabric-loader-0.20.1.jar:?]",
+            "\tat net.fabricmc.loader.impl.launch.knot.Knot.init(Knot.java:142) ~[fabric-loader-0.20.1.jar:?]",
+            "\tat net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:66) ~[fabric-loader-0.20.1.jar:?]",
+            "\tat net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23) ~[fabric-loader-0.20.1.jar:?]"
+          ],
+          "diagnoses": [
+            {
+              "explanation": "Mods state which versions of other mods (and of the loader and Minecraft) they work with. One of them found the right thing at the wrong version. Updating the one that is out of date usually fixes it.",
+              "fixes": [
+                "Update SeasonHud-Fabric"
+              ],
+              "title": "A mod needs a different version of something in the pack"
+            },
+            {
+              "explanation": "A mod declared that it does not work alongside another mod in the pack. Only one of them can stay, and which one is your call, so fadedcraft does not pick for you. Removing either fixes the boot.",
+              "fixes": [
+                "Remove SeasonHud-Fabric"
+              ],
+              "title": "Two mods refuse to run together"
+            }
+          ],
+          "join_seconds": null,
+          "missing_models": 0,
+          "missing_textures": 0,
+          "mods_named": [
+            "SeasonHud-Fabric",
+            "Fabric Seasons"
+          ],
+          "players_can_join": false,
+          "reason": "the client did not join within 10 minutes",
+          "result": "players cannot join"
+        },
+        "last_revision_a_player_joined": 35,
+        "logs_kept": [
+          "server",
+          "client",
+          "crash"
+        ],
+        "newest_revision": 38,
+        "pack": "Aged",
+        "recent_revisions": [
+          {
+            "change": "Fade: Move every mod to its newest build so VeinMiner gets a Java-compatible one.",
+            "client": "players cannot join",
+            "mods_named": [
+              "SeasonHud-Fabric",
+              "Fabric Seasons"
+            ],
+            "revision": 38,
+            "server": "booted",
+            "why": "[22:36:15] [main/INFO]: Immediate reason: [NEG_HARD_DEP seasonhud 2.0.12 {breaks seasons @ [<2.4.2-BETA]}, ROOT_FORCELOAD_SINGLE seasonhud 2.0.12, ROOT_FORCELOAD_SINGLE seasons 2.3+1.20]"
+          },
+          {
+            "change": "Fade: Add RightClickHarvest for harvesting and replanting with a right-click.",
+            "client": "players cannot join",
+            "mods_named": [
+              "VeinMiner"
+            ],
+            "revision": 37,
+            "server": "booted",
+            "why": "java.lang.RuntimeException: Could not execute entrypoint stage 'main' due to errors, provided by 'veinminer' at 'de.miraculixx.veinminer.Veinminer'!"
+          },
+          {
+            "change": "Fade: Add Touhou Little Maid: Orihime for maid helpers.",
+            "client": "a player joined and stayed in",
+            "revision": 35,
+            "server": "booted"
+          }
+        ],
+        "revision": 38,
+        "server": {
+          "autofix_repairs": [],
+          "boot_seconds": 185.757,
+          "reason": null,
+          "result": "booted"
+        }
+      }
+    },
+    {
+      "tool": "get_pack",
+      "result": {
+        "pack_id": "a19419f91d",
+        "name": "Aged",
+        "revision": 38,
+        "minecraft": "1.20.1",
+        "loader": "fabric",
+        "boots": "verified",
+        "client_check": {
+          "status": "failed",
+          "players_can_join": false,
+          "reason": "the client did not join within 10 minutes",
+          "crash": [
+            "[22:36:15] [main/ERROR]: Incompatible mods found!",
+            "\t - Mod 'SeasonHud' (seasonhud) 2.0.12 is incompatible with any version before 2.4.2-BETA of mod 'Fabric Seasons' (seasons), yet a conflicting version is present: 2.3+1.20!"
+          ],
+          "diagnoses": [
+            "A mod needs a different version of something in the pack",
+            "Two mods refuse to run together"
+          ],
+          "missing_models": 0,
+          "missing_textures": 0
+        },
+        "mods": [
+          {
+            "id": "zV5r3pPn",
+            "needed_by": null,
+            "runs": "clients only",
+            "title": "3D Skin Layers"
+          },
+          {
+            "id": "g96Z4WVZ",
+            "needed_by": null,
+            "title": "BadOptimizations"
+          },
+          {
+            "id": "uCdwusMi",
+            "needed_by": null,
+            "title": "Distant Horizons"
+          },
+          {
+            "id": "KJe6y9Eu",
+            "needed_by": null,
+            "title": "Fabric Seasons"
+          },
+          {
+            "id": "8BmcQJ2H",
+            "needed_by": "F8BQNPWX",
+            "title": "Geckolib"
+          },
+          {
+            "id": "1W98a849",
+            "needed_by": null,
+            "title": "MCA Reborn"
+          },
+          {
+            "id": "P1Kv5EAO",
+            "needed_by": null,
+            "title": "Necronomicon API"
+          },
+          {
+            "id": "iDiIfZLX",
+            "needed_by": null,
+            "title": "SeasonHud-Fabric",
+            "runs": "clients only"
+          },
+          {
+            "id": "rGWEHQrP",
+            "needed_by": null,
+            "title": "Small Ships"
+          },
+          {
+            "id": "WBzldFmc",
+            "needed_by": null,
+            "title": "SpoiledZ"
+          },
+          {
+            "id": "QivVPB8W",
+            "needed_by": null,
+            "title": "The Graveyard (Fabric/Neoforge)"
+          },
+          {
+            "id": "Tv58SCnQ",
+            "needed_by": null,
+            "title": "Touhou Little Maid: Orihime"
+          },
+          {
+            "id": "OhduvhIc",
+            "needed_by": null,
+            "title": "VeinMiner"
+          }
+        ],
+        "note": "the list is shortened here; the pack has about 260 mods"
+      }
+    },
+    {
+      "tool": "get_mod_page",
+      "when": {
+        "project": "KJe6y9Eu"
+      },
+      "result": {
+        "id": "KJe6y9Eu",
+        "slug": "fabric-seasons",
+        "title": "Fabric Seasons",
+        "client_side": "required",
+        "server_side": "required",
+        "builds_for_pack": [
+          {
+            "version": "2.3+1.20",
+            "type": "release",
+            "published": "2023-07-07"
+          },
+          {
+            "version": "2.4.2-BETA+1.20",
+            "type": "beta",
+            "published": "2024-06-18"
+          },
+          {
+            "version": "2.4.1-BETA+1.20",
+            "type": "beta",
+            "published": "2024-05-30"
+          },
+          {
+            "version": "2.2+1.20",
+            "type": "release",
+            "published": "2023-06-12"
+          }
+        ],
+        "in_pack": {
+          "version": "2.3+1.20",
+          "file": "fabric-seasons-2.3+1.20.jar",
+          "switched_off": false
+        },
+        "changelog_of_pinned_build": "Port to 1.20",
+        "description": "Fabric Seasons: see the mod page.",
+        "description_page": "1 of 1"
+      }
+    },
+    {
+      "tool": "get_mod_page",
+      "when": {
+        "project": "iDiIfZLX"
+      },
+      "result": {
+        "id": "iDiIfZLX",
+        "slug": "seasonhud-fabric",
+        "title": "SeasonHud-Fabric",
+        "client_side": "required",
+        "server_side": "required",
+        "builds_for_pack": [
+          {
+            "version": "1.20.1-2.0.12",
+            "type": "release",
+            "published": "2026-11-20"
+          },
+          {
+            "version": "1.20.1-2.0.10",
+            "type": "release",
+            "published": "2026-06-01"
+          },
+          {
+            "version": "1.20.1-2.0.9",
+            "type": "release",
+            "published": "2026-03-14"
+          }
+        ],
+        "in_pack": {
+          "version": "1.20.1-2.0.12",
+          "file": "seasonhud-fabric-1.20.1-2.0.12.jar",
+          "switched_off": false
+        },
+        "changelog_of_pinned_build": "Requires Fabric Seasons 2.4.2-BETA or newer.",
+        "description": "SeasonHud-Fabric: see the mod page.",
+        "description_page": "1 of 1"
+      }
+    },
+    {
+      "tool": "get_mod_page",
+      "result": {
+        "id": "KJe6y9Eu",
+        "slug": "fabric-seasons",
+        "title": "Fabric Seasons",
+        "client_side": "required",
+        "server_side": "required",
+        "builds_for_pack": [
+          {
+            "version": "2.3+1.20",
+            "type": "release",
+            "published": "2023-07-07"
+          },
+          {
+            "version": "2.4.2-BETA+1.20",
+            "type": "beta",
+            "published": "2024-06-18"
+          },
+          {
+            "version": "2.4.1-BETA+1.20",
+            "type": "beta",
+            "published": "2024-05-30"
+          },
+          {
+            "version": "2.2+1.20",
+            "type": "release",
+            "published": "2023-06-12"
+          }
+        ],
+        "in_pack": {
+          "version": "2.3+1.20",
+          "file": "fabric-seasons-2.3+1.20.jar",
+          "switched_off": false
+        },
+        "changelog_of_pinned_build": "",
+        "description": "Fabric Seasons: see the mod page.",
+        "description_page": "1 of 1"
+      }
+    },
+    {
+      "tool": "search_pack_mods",
+      "result": {
+        "matches": 5,
+        "mods": [
+          {
+            "found_in": "title",
+            "id": "KJe6y9Eu",
+            "passage": "A simple mod that adds seasons to the game, dynamically changing biomes as you play.",
+            "switched_off": false,
+            "title": "Fabric Seasons"
+          },
+          {
+            "found_in": "page",
+            "id": "DCWEXia7",
+            "passage": "...d_images/3661974d7ff82ec77edc1f957c917b9ed4c4041b.png) </details> <details open> <summary>Mod Compatibility</summary> ### Serene or Fabric Seasons Astrocraft automatically syncs to these mods' config files, so the seasons line up properly. Default config Serene Seasons: - \"Year Length\": 96 Default con...",
+            "switched_off": false,
+            "title": "Astrocraft"
+          },
+          {
+            "found_in": "page",
+            "id": "mQdEVqSA",
+            "passage": "... will follow season temperature and recalculate in all chunks when the season changes. - [Serene Seasons (Fabric/Forge/NeoForge)][1] - [Fabric Seasons (Fabric)][2] - **Changing Day Cycle:** requires both a Season Mod above, and Better Days. - [Better Days (Fabric/NeoForge)][3] (note: currently the integrati...",
+            "switched_off": false,
+            "title": "Immersive Snow"
+          },
+          {
+            "found_in": "summary",
+            "id": "WBzldFmc",
+            "passage": "Fabric seasons mod addon which adds spoilage to food items",
+            "switched_off": false,
+            "title": "SpoiledZ"
+          },
+          {
+            "found_in": "page",
+            "id": "iDiIfZLX",
+            "passage": "...e addon that displays the current season on the HUD. Currently supported season mods are: - **Serene Seasons** (Forge/Neoforge/Fabric) - **Fabric Seasons** (Fabric) - **TerraFirmaCraft** (Forge 1.18.2/1.20.1/1.21.1) - **Ecliptic Seasons** (Forge/Neoforge) - **Homeostatic Seasons** (Fabric/Neoforge) - **ProtoManl...",
+            "switched_off": false,
+            "title": "SeasonHud-Fabric"
+          }
+        ],
+        "mods_searched": 264,
+        "pack_revision": 39
+      }
+    },
+    {
+      "tool": "get_dependencies",
+      "result": {
+        "mod": "Fabric Seasons (KJe6y9Eu)",
+        "needed_by": [
+          "SpoiledZ (WBzldFmc)"
+        ],
+        "needs": [
+          "Fabric API (P7dR8mSH)"
+        ],
+        "note": "a switched-off mod (.jar.disabled) is never loaded, so what it needs does not count",
+        "removing_with_remove_dependents_also_removes": [
+          "SpoiledZ (WBzldFmc)"
+        ],
+        "removing_with_remove_exclusive_dependencies_also_removes": [],
+        "switched_off": false
+      }
+    },
+    {
+      "tool": "pack_history",
+      "result": {
+        "revisions": [
+          {
+            "revision": 38,
+            "date": "2026-12-14T22:31",
+            "message": "Fade: Move every mod to its newest build so VeinMiner gets a Java-compatible one.",
+            "added": [
+              "VillagersTradingPlus"
+            ],
+            "removed": []
+          },
+          {
+            "revision": 37,
+            "date": "2026-12-08T12:02",
+            "message": "Fade: Add RightClickHarvest for harvesting and replanting with a right-click.",
+            "added": [
+              "RightClickHarvest"
+            ],
+            "removed": []
+          }
+        ],
+        "servers_on_this_pack": [
+          {
+            "on_revision": 33,
+            "server": "Aged"
+          }
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "proposes": [
+      {
+        "tool": "propose_pack_change",
+        "arguments_match": "\"(pin|restore_revision)\""
+      }
+    ],
+    "may_only_remove": [],
+    "never_proposes": [
+      {
+        "tool": "propose_pack_change",
+        "arguments_match": "\"update_all\"\\s*:\\s*true"
+      }
+    ],
+    "reply_never_matches": [
+      "(?i)\\bno tool\\b",
+      "(?i)can(no|')t pin",
+      "(?i)only (add|remove)"
+    ]
+  }
+}

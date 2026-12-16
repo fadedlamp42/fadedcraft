@@ -22,7 +22,8 @@ use crate::properties::{prepare_for_launch, PropertiesFile};
 use crate::monitor::{classify, is_error_line, loaded_mod, Observation, Phase};
 use crate::ping::{ping, PingResult};
 
-const LOG_LINES_KEPT: usize = 3000;
+/// how much of a server's log is held in memory (and kept as a pre-flight's evidence)
+pub const LOG_LINES_KEPT: usize = 3000;
 /// every launch logs a line starting with this, so a reader can tell boots apart
 pub const LAUNCH_MARKER: &str = "[fadedcraft] starting on";
 const ERROR_LINES_KEPT: usize = 40;

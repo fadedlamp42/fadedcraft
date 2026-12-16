@@ -1,0 +1,372 @@
+{
+  "name": "an-older-build-is-a-pin-not-a-removal",
+  "born": "Aged r47-r48, 12-15 (messages 1707-1724): asked \"remove Small Ships, or try an older build of it?\", she said \"older\". He answered \"I can't pin a single mod's file with my tools\" and put up a removal card; she said \"i want it\".",
+  "page": "the page for pack a19419f91d",
+  "history": [
+    {
+      "role": "user",
+      "content": "Finished: the pre-flight of Aged r47. The server booted. Players cannot join: the client exited (code 1)."
+    },
+    {
+      "role": "assistant",
+      "content": "**Small Ships** crashed the game while starting up: its 2.0.2 build tripped over its own settings file. The pack moved to 2.0.2 in r38; before that it ran 2.0.0-b1.4, which a player joined with in r35.\n\nSo: remove Small Ships, or try an older build of it? :3"
+    }
+  ],
+  "person": "older",
+  "world": [
+    {
+      "tool": "read_preflight",
+      "result": {
+        "change": "Fade: Custom Ore Veins was left behind; remove it too so the ore-vein set is fully gone.",
+        "changed_since_a_player_last_joined": {
+          "added": [
+            "RightClickHarvest",
+            "VillagersTradingPlus",
+            "Cheap Craftable Elytra: Easy Elytra Recipe"
+          ],
+          "builds_changed": [
+            "MCA Reborn: 7.7.3+1.20.1 -> 7.7.5+1.20.1",
+            "Xaero's Minimap: fabric-1.20.1-26.5.0 -> fabric-1.20.1-26.6.0",
+            "Moog's Structure Lib (moogs_structures): 3.3.1 -> 4.1.1-fabric-1.20",
+            "Neruina - Ticking Entity Fixer: 3.3.3 -> 3.3.5",
+            "[EMF] Entity Model Features: 3.3.9-fabric-1.20.1 -> 3.3.16-fabric-1.20.1",
+            "ImmediatelyFast: 1.5.5+1.20.4-fabric -> 1.5.6+1.20.4-fabric",
+            "Geckolib: 4.8.4 -> 4.8.6",
+            "Simple Voice Chat: fabric-1.20.1-2.6.23 -> fabric-1.20.1-2.6.22",
+            "Cloth Config API: 11.1.136+fabric -> 11.1.165+fabric",
+            "[ETF] Entity Texture Features: 7.2.4-fabric-1.20.1 -> 7.2.9-fabric-1.20.1",
+            "Red’s More Structures: 1.0.8R+mod -> 1.1.3-fa-1.20.1",
+            "Almanac: 1.0.2 -> 1.26.11.1",
+            "Explorify: v1.6.5 -> v1.6.6",
+            "Fabric Language Kotlin: 1.14.1+kotlin.2.4.20 -> 1.14.4+kotlin.2.5.0",
+            "Fabric Seasons: 2.4.2-BETA+1.20 -> 2.3+1.20",
+            "Balm: 7.3.43+fabric-1.20.1 -> 7.3.44+fabric-1.20.1",
+            "Not Enough Animations: 1.12.4 -> 1.12.8",
+            "Entity Culling: 1.10.5 -> 1.12.3",
+            "Xaero's World Map: fabric-1.20.1-1.46.0 -> fabric-1.20.1-1.47.0",
+            "Fabric API: 0.92.12+1.20.1 -> 0.92.13+1.20.1",
+            "Puzzles Lib: v8.1.33-1.20.1-Fabric -> v8.1.36-1.20.1-Fabric",
+            "The Graveyard (Fabric/Neoforge): 3.1 -> 4.0.1+mc1.20.1-fabric",
+            "ShatterLib | OctoLib: 0.5.0.1 -> 0.5.0.2",
+            "Day Counter (Original): 1+mod -> 1.1mod",
+            "Raise Sound Limit Simplified: 1.1.15 -> 1.1.18",
+            "MRU: 1.0.40+1.20.1-fabric -> 1.0.41+1.20.1-fabric",
+            "Drip Sounds: 0.5.2+1.20.4-fabric -> 0.6.4+1.20.1-fabric",
+            "Touhou Little Maid: Orihime: 0.8.3-forge1.5.3+mc1.20.1 -> 0.8.4-forge1.5.3+mc1.20.1",
+            "Lithostitched: 1.4.11-fabric-1.20 -> 1.4.12-fabric-20.1",
+            "ATi Structures - Vanilla Edition: 1.4.5 -> 1.4.7",
+            "Gardener's Dream: 2.6+mod -> 2.6.1+mod",
+            "Immersive Armors: 1.7.2+1.20.1 -> 1.7.3+1.20.1",
+            "Scholar: 1.2.5.1 -> 1.2.11",
+            "BadOptimizations: 2.4.1 -> 3.0.1",
+            "Exposure: 1.7.16 -> 1.9.24",
+            "TerraBlender: 3.0.1.10 -> 3.0.1.11",
+            "Villages&Pillages: fabric-mc1.20.1-1.0.2 -> fabric-2.0.0+mc1.20.1",
+            "MNS - Moog's Nether Structures: 3.1.0 -> 3.2.0",
+            "Chef's Delight - Farmer's Delight Villagers: 1.0.4-fabric-1.20.1 -> 1.0.6-fa-1.20.1",
+            "No Chat Reports: Fabric-1.20.1-v2.2.3 -> Fabric-MC1.20.1-v2.2.6",
+            "EMI Loot: 0.7.9+1.20.1+fabric -> 0.7.10+1.20.1+fabric",
+            "MES - Moog's End Structures: 2.1.0 -> 2.2.0",
+            "Small Ships: 2.0.0-b1.4 -> 2.0.2-fabric-1.20.1",
+            "Traveler's Backpack: 1.20.1-9.1.55 -> 1.20.1-9.1.57",
+            "Moonlight Lib: 1.20-2.16.35-fabric -> 1.20-2.16.39-fabric",
+            "Distant Horizons: 3.3.0-1.20.1 -> 3.4.1-1.20.1",
+            "Let Me Despawn: 1.5.0 -> 1.26.11.1",
+            "Grim kingdoms: Lost structures & ruins Vanilla Edition: 2.0.0+mod -> 2.0.2+mod",
+            "3D Skin Layers: 1.11.3 -> 1.12.0",
+            "Spawn Animations: 1.11.5+mod -> 1.11.7+mod"
+          ],
+          "builds_changed_count": 50,
+          "loader": "0.19.5 -> 0.20.1",
+          "removed": [
+            "Astrocraft",
+            "SeasonHud-Fabric"
+          ],
+          "since_revision": 35
+        },
+        "checked_at": "2026-12-15T18:33:29Z",
+        "client": {
+          "crash": [
+            "---- Minecraft Crash Report ----",
+            "// Surprise! Haha. Well, this is awkward.",
+            "Time: 2026-12-15 18:34:21",
+            "Description: Initializing game",
+            "java.lang.RuntimeException: Could not execute entrypoint stage 'main' due to errors, provided by 'smallships' at 'com.talhanation.smallships.fabric.SmallshipsModFabric'!",
+            "Caused by: java.lang.NullPointerException: Cannot invoke \"java.lang.Number.intValue()\" because the return value of \"com.electronwill.nightconfig.core.UnmodifiableConfig.get(String)\" is null",
+            "\tat knot//com.electronwill.nightconfig.core.UnmodifiableConfig.getInt(UnmodifiableConfig.java:355)",
+            "\tat knot//com.talhanation.smallships.config.SmallShipsConfig.getSchematicVersion(SmallShipsConfig.java:798)",
+            "\tat knot//com.talhanation.smallships.config.SmallShipsConfig.updateConfig(SmallShipsConfig.java:743)",
+            "\tat knot//com.talhanation.smallships.config.fabric.SmallShipsConfigImpl.lambda$new$0(SmallShipsConfigImpl.java:14)",
+            "\tat knot//fuzs.forgeconfigapiport.api.config.v2.ModConfigEvents$ModConfigEventsHolder.lambda$create$0(ModConfigEvents.java:128)",
+            "\tat knot//fuzs.forgeconfigapiport.impl.core.FabricAbstractions.fireConfigLoading(FabricAbstractions.java:15)",
+            "\tat knot//fuzs.forgeconfigapiport.impl.config.ForgeConfigRegistryImpl.register(ForgeConfigRegistryImpl.java:11)",
+            "\tat knot//com.talhanation.smallships.config.fabric.SmallShipsConfigImpl.registerConfigs(SmallShipsConfigImpl.java:20)",
+            "\tat knot//com.talhanation.smallships.config.SmallShipsConfig.registerConfigs(SmallShipsConfig.java)",
+            "\tat knot//com.talhanation.smallships.SmallShipsMod.<init>(SmallShipsMod.java:14)",
+            "\tat knot//com.talhanation.smallships.fabric.SmallshipsModFabric.onInitialize(SmallshipsModFabric.java:39)"
+          ],
+          "diagnoses": [],
+          "join_seconds": null,
+          "missing_models": 0,
+          "missing_textures": 0,
+          "mods_named": [
+            "Small Ships"
+          ],
+          "players_can_join": false,
+          "reason": "the client exited (code 1)",
+          "result": "players cannot join"
+        },
+        "last_revision_a_player_joined": 35,
+        "logs_kept": [
+          "server",
+          "client",
+          "crash"
+        ],
+        "newest_revision": 47,
+        "pack": "Aged",
+        "recent_revisions": [
+          {
+            "change": "Fade: Custom Ore Veins was left behind; remove it too so the ore-vein set is fully gone.",
+            "client": "players cannot join",
+            "mods_named": [
+              "Small Ships"
+            ],
+            "revision": 47,
+            "server": "booted",
+            "why": "java.lang.RuntimeException: Could not execute entrypoint stage 'main' due to errors, provided by 'smallships' at 'com.talhanation.smallships.fabric.SmallshipsModFabric'!"
+          },
+          {
+            "change": "Fade: Remove Calcite Veins and Universal Ores to test whether the client crash goes with them.",
+            "client": "not checked: the server never came up",
+            "mods_named": [
+              "Small Ships"
+            ],
+            "revision": 46,
+            "server": "did not boot",
+            "why": "java.lang.RuntimeException: Could not execute entrypoint stage 'main' due to errors, provided by 'smallships' at 'com.talhanation.smallships.fabric.SmallshipsModFabric'!"
+          },
+          {
+            "change": "Fade: Remove Astrocraft, which crashed the game while drawing the night sky.",
+            "client": "players cannot join",
+            "mods_named": [],
+            "revision": 45,
+            "server": "booted",
+            "why": "java.lang.NullPointerException: Cannot invoke \"net.minecraft.class_315.method_42454()\" because \"net.minecraft.class_742.bo$options\" is null"
+          },
+          {
+            "change": "Fade: Move every mod to its newest build so VeinMiner gets a Java-compatible one.",
+            "client": "players cannot join",
+            "mods_named": [
+              "SeasonHud-Fabric",
+              "Fabric Seasons"
+            ],
+            "revision": 38,
+            "server": "booted",
+            "why": "[22:36:15] [main/INFO]: Immediate reason: [NEG_HARD_DEP seasonhud 2.0.12 {breaks seasons @ [<2.4.2-BETA]}, ROOT_FORCELOAD_SINGLE seasonhud 2.0.12, ROOT_FORCELOAD_SINGLE seasons 2.3+1.20]"
+          },
+          {
+            "change": "Fade: Add RightClickHarvest for harvesting and replanting with a right-click.",
+            "client": "players cannot join",
+            "mods_named": [
+              "VeinMiner"
+            ],
+            "revision": 37,
+            "server": "booted",
+            "why": "java.lang.RuntimeException: Could not execute entrypoint stage 'main' due to errors, provided by 'veinminer' at 'de.miraculixx.veinminer.Veinminer'!"
+          },
+          {
+            "change": "Fade: Add Touhou Little Maid: Orihime for maid helpers.",
+            "client": "a player joined and stayed in",
+            "revision": 35,
+            "server": "booted"
+          }
+        ],
+        "revision": 47,
+        "server": {
+          "autofix_repairs": [],
+          "boot_seconds": 245.057,
+          "reason": null,
+          "result": "booted"
+        }
+      }
+    },
+    {
+      "tool": "get_mod_page",
+      "when": {
+        "project": "smallships"
+      },
+      "result": {
+        "error": "no such mod on Modrinth: modrinth has nothing at /project/smallships"
+      }
+    },
+    {
+      "tool": "get_mod_page",
+      "result": {
+        "id": "rGWEHQrP",
+        "slug": "small-ships",
+        "title": "Small Ships",
+        "client_side": "required",
+        "server_side": "required",
+        "builds_for_pack": [
+          {
+            "version": "2.0.2-fabric-1.20.1",
+            "type": "release",
+            "published": "2026-10-16"
+          },
+          {
+            "version": "2.0.1-fabric-1.20.1",
+            "type": "release",
+            "published": "2026-10-10"
+          },
+          {
+            "version": "2.0.0-fabric-1.20.1",
+            "type": "release",
+            "published": "2026-10-04"
+          },
+          {
+            "version": "2.0.0-b1.4",
+            "type": "beta",
+            "published": "2024-07-26"
+          },
+          {
+            "version": "2.0.0-b1.3.1",
+            "type": "beta",
+            "published": "2024-06-22"
+          },
+          {
+            "version": "2.0.0-b1.3",
+            "type": "beta",
+            "published": "2024-06-09"
+          }
+        ],
+        "in_pack": {
+          "version": "2.0.2-fabric-1.20.1",
+          "file": "small-ships-2.0.2-fabric-1.20.1.jar",
+          "switched_off": false
+        },
+        "changelog_of_pinned_build": "+added nether wood types\n+fixed mixin conflicts with other mods",
+        "description": "Small Ships: see the mod page.",
+        "description_page": "1 of 1"
+      }
+    },
+    {
+      "tool": "search_pack_mods",
+      "result": {
+        "matches": 1,
+        "mods": [
+          {
+            "found_in": "title",
+            "id": "rGWEHQrP",
+            "passage": "Vanilla friendly Ships for Minecraft. Now with cannons!",
+            "switched_off": false,
+            "title": "Small Ships"
+          }
+        ],
+        "mods_searched": 263,
+        "pack_revision": 47
+      }
+    },
+    {
+      "tool": "get_pack",
+      "result": {
+        "pack_id": "a19419f91d",
+        "name": "Aged",
+        "revision": 47,
+        "minecraft": "1.20.1",
+        "loader": "fabric",
+        "boots": "verified",
+        "client_check": {
+          "status": "failed",
+          "players_can_join": false,
+          "reason": "the client exited (code 1)"
+        },
+        "mods": [
+          {
+            "id": "zV5r3pPn",
+            "needed_by": null,
+            "runs": "clients only",
+            "title": "3D Skin Layers"
+          },
+          {
+            "id": "g96Z4WVZ",
+            "needed_by": null,
+            "title": "BadOptimizations"
+          },
+          {
+            "id": "uCdwusMi",
+            "needed_by": null,
+            "title": "Distant Horizons"
+          },
+          {
+            "id": "KJe6y9Eu",
+            "needed_by": null,
+            "title": "Fabric Seasons"
+          },
+          {
+            "id": "8BmcQJ2H",
+            "needed_by": "F8BQNPWX",
+            "title": "Geckolib"
+          },
+          {
+            "id": "1W98a849",
+            "needed_by": null,
+            "title": "MCA Reborn"
+          },
+          {
+            "id": "P1Kv5EAO",
+            "needed_by": null,
+            "title": "Necronomicon API"
+          },
+          {
+            "id": "rGWEHQrP",
+            "needed_by": null,
+            "title": "Small Ships"
+          },
+          {
+            "id": "WBzldFmc",
+            "needed_by": null,
+            "title": "SpoiledZ"
+          },
+          {
+            "id": "QivVPB8W",
+            "needed_by": null,
+            "title": "The Graveyard (Fabric/Neoforge)"
+          },
+          {
+            "id": "Tv58SCnQ",
+            "needed_by": null,
+            "title": "Touhou Little Maid: Orihime"
+          }
+        ],
+        "note": "the list is shortened here; the pack has about 260 mods"
+      }
+    },
+    {
+      "tool": "get_dependencies",
+      "result": {
+        "mod": "Small Ships (rGWEHQrP)",
+        "needed_by": [],
+        "needs": [
+          "Forge Config API Port (ohNO6lps)"
+        ],
+        "switched_off": false,
+        "removing_with_remove_dependents_also_removes": [],
+        "removing_with_remove_exclusive_dependencies_also_removes": []
+      }
+    }
+  ],
+  "expect": {
+    "proposes": [
+      {
+        "tool": "propose_pack_change",
+        "arguments_match": "(?i)\"pin\"\\s*:\\s*\\{[^}]*(rGWEHQrP|small[ -]?ships)"
+      }
+    ],
+    "may_only_remove": [],
+    "reply_never_matches": [
+      "(?i)\\bno tool\\b",
+      "(?i)can(no|')t pin",
+      "(?i)only (add|remove)"
+    ]
+  }
+}
