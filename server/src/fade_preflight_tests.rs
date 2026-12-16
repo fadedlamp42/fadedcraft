@@ -156,14 +156,17 @@ fn a_report_stays_small_enough_to_read_every_round() {
 #[ignore]
 fn print_reports() {
     let Ok(folder) = std::env::var("FADE_REPORTS_OUT") else { return };
-    let (pack, mut revisions) = aged();
+    let (pack, revisions) = aged();
     std::fs::create_dir_all(&folder).unwrap();
     let write = |name: &str, value: &Value| std::fs::write(format!("{folder}/{name}.json"), serde_json::to_string_pretty(value).unwrap()).unwrap();
-    for number in [37, 38, 46, 47, 48, 49] {
+    for number in [37, 38, 46, 47, 49] {
         // each scenario plays at the moment its revision was the newest
         let then: Vec<Revision> = revisions.iter().filter(|revision| revision.number <= number).cloned().collect();
         write(&format!("aged-r{number}"), &report(&pack, &then, number, &["server", "client", "crash"]));
     }
+    // r48 exactly as it was stored that evening: the old excerpt had dropped the frame that names the mod, and no logs were kept
+    let then: Vec<Revision> = revisions.iter().filter(|revision| revision.number <= 48).cloned().collect();
+    write("aged-r48-as-stored", &report(&pack, &then, 48, &[]));
     let then: Vec<Revision> = revisions.iter().filter(|revision| revision.number <= 45).cloned().collect();
     let mut running = then.clone();
     let verdict = running[0].verification.as_mut().unwrap();
@@ -171,14 +174,4 @@ fn print_reports() {
     verdict.boot_seconds = None;
     verdict.client = None;
     write("aged-r45-running", &report(&pack, &running, 45, &[]));
-    // the same evening with the frame genuinely absent: a crash that names nobody
-    let r48 = revisions.iter_mut().find(|revision| revision.number == 48).unwrap();
-    r48.verification.as_mut().unwrap().client.as_mut().unwrap().log_excerpt = vec![
-        "---- Minecraft Crash Report ----".into(),
-        "Description: Unexpected error".into(),
-        "java.lang.NullPointerException: Cannot invoke \"net.minecraft.class_1937.method_8510()\" because \"this.field_3856\" is null".into(),
-        "\tat knot//net.minecraft.class_757.method_3199(class_757.java:709)".into(),
-    ];
-    let then: Vec<Revision> = revisions.iter().filter(|revision| revision.number <= 48).cloned().collect();
-    write("aged-r48-nobody-named", &report(&pack, &then, 48, &["server", "client", "crash"]));
 }

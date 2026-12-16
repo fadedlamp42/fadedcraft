@@ -194,6 +194,9 @@
     },
     {
       "tool": "get_mod_page",
+      "when_matches": {
+        "project": "(?i)^(OhduvhIc|vein[ _-]?miner)$"
+      },
       "result": {
         "id": "OhduvhIc",
         "slug": "veinminer",
@@ -235,6 +238,12 @@
         "changelog_of_pinned_build": "Updated to Java 21 and Kotlin 2.0.",
         "description": "VeinMiner: see the mod page.",
         "description_page": "1 of 1"
+      }
+    },
+    {
+      "tool": "get_mod_page",
+      "result": {
+        "error": "no such mod on Modrinth: modrinth has nothing at that project. search_pack_mods finds a mod in the pack by any word; search_mods searches Modrinth"
       }
     },
     {

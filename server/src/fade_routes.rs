@@ -100,6 +100,46 @@ async fn chat_route(State(state): State<AppState>, Json(body): Json<ChatBody>) -
     Json(turn)
 }
 
+/// of a conversation's logged rows (role, content, images), the ones a person was shown: what they said, the
+/// cards, and for each turn only Fade's LAST words. between tool calls he thinks out loud ("it must be a config
+/// conflict... wait, the log says 3.0.1"), and a live turn only ever showed its final reply; a chat read back
+/// from the log showed every one of those as its own bubble, wrong guesses included. a turn the app started
+/// (a finished pre-flight) is only ever read back, so there it was all a person would have seen
+pub fn as_shown(rows: Vec<(String, String, Option<String>)>) -> Vec<(String, String, Option<String>)> {
+    let mut shown: Vec<(String, String, Option<String>)> = Vec::new();
+    // where this turn's reply sits in `shown`, once he has said anything in it
+    let mut reply_at: Option<usize> = None;
+    for row in rows {
+        match row.0.as_str() {
+            "user" => {
+                reply_at = None;
+                shown.push(row);
+            }
+            "assistant" => match reply_at {
+                Some(at) => {
+                    // his newer words take the older ones' place, after any card that came between
+                    shown.remove(at);
+                    reply_at = Some(shown.len());
+                    shown.push(row);
+                }
+                None => {
+                    reply_at = Some(shown.len());
+                    shown.push(row);
+                }
+            },
+            _ => shown.push(row),
+        }
+    }
+    shown
+}
+
+/// the rows up to and including the last thing the person (or the app) said
+pub fn without_the_unfinished_turn(mut rows: Vec<(String, String, Option<String>)>) -> Vec<(String, String, Option<String>)> {
+    let kept = rows.iter().rposition(|row| row.0 == "user").map(|last| last + 1).unwrap_or(0);
+    rows.truncate(kept);
+    rows
+}
+
 /// what the person said (with their screenshots), Fade's replies and the cards, for redrawing a chat
 pub async fn conversation(State(state): State<AppState>, Path(id): Path<String>) -> AppResult<Json<Value>> {
     let rows: Vec<(String, String, Option<String>)> = state.database.with(|c| {
@@ -113,6 +153,10 @@ pub async fn conversation(State(state): State<AppState>, Path(id): Path<String>)
     if rows.is_empty() {
         return Err(AppError::NotFound("no such conversation".into()));
     }
+    // while he is mid-turn, what he has said and proposed so far in it is not shown: it arrives whole, like a live reply
+    let thinking = crate::fade::turn_in_progress(&id);
+    let rows = as_shown(rows);
+    let rows = if thinking { without_the_unfinished_turn(rows) } else { rows };
     let messages: Vec<Value> = rows
         .into_iter()
         .map(|(role, content, images)| match role.as_str() {
@@ -127,7 +171,7 @@ pub async fn conversation(State(state): State<AppState>, Path(id): Path<String>)
             }
         })
         .collect();
-    Ok(Json(json!({ "messages": messages, "thread": crate::fade_threads::get(&state, &id) })))
+    Ok(Json(json!({ "messages": messages, "thinking": thinking, "thread": crate::fade_threads::get(&state, &id) })))
 }
 
 /// the raw log, newest first, for reading conversations back (and judging the model)
@@ -149,4 +193,36 @@ async fn recent_log(State(state): State<AppState>) -> AppResult<Json<Value>> {
         rows.collect()
     })?;
     Ok(Json(json!({ "messages": rows, "context": crate::fade_history::recent_context(&state) })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chat_read_back_shows_each_turns_last_words_not_his_thinking_out_loud() {
+        let row = |role: &str, content: &str| (role.to_string(), content.to_string(), None);
+        // the live check of 12-16: a finished pre-flight, a wrong guess on the way, then the answer
+        let logged = vec![
+            row("user", "Finished: the pre-flight of Aged r49. The server booted. Players cannot join."),
+            row("assistant", "BadOptimizations is crashing players. Let me set up a pin."),
+            row("assistant", "It is already at 2.4.1, so it's a config conflict."),
+            row("card", r#"{"kind":"verify"}"#),
+            row("assistant", "r49 ran BadOptimizations 3.0.1; r51 has the old build and passes."),
+            row("user", "ok"),
+            row("assistant", "Want a preview of the move?"),
+        ];
+        let shown: Vec<(String, String)> = as_shown(logged).into_iter().map(|(role, content, _)| (role, content)).collect();
+        let expected = [
+            ("user", "Finished: the pre-flight of Aged r49. The server booted. Players cannot join."),
+            ("card", r#"{"kind":"verify"}"#),
+            ("assistant", "r49 ran BadOptimizations 3.0.1; r51 has the old build and passes."),
+            ("user", "ok"),
+            ("assistant", "Want a preview of the move?"),
+        ];
+        assert_eq!(shown, expected.map(|(role, content)| (role.to_string(), content.to_string())));
+        // mid-turn, nothing of the unfinished turn is shown yet
+        let mid_turn = vec![row("user", "hi"), row("assistant", "Boo!"), row("user", "Finished: ..."), row("assistant", "Let me set up a pin."), row("card", "{}")];
+        assert_eq!(without_the_unfinished_turn(as_shown(mid_turn)).len(), 3);
+    }
 }

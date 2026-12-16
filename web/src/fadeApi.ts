@@ -87,7 +87,8 @@ export const fadeApi = {
   setWebSearch: (on: boolean) => request<FadeStatus>('/api/fade', { method: 'PUT', body: JSON.stringify({ web_search: on }) }),
   chat: (message: string, conversationId: string | null, page: string, screen: { target: string; label: string }[] = [], images: string[] = []) =>
     post<FadeTurn>('/api/fade/chat', { message, conversation_id: conversationId, page, screen, images }),
-  conversation: (id: string) => request<{ messages: FadeMessage[]; thread: FadeThread | null }>(`/api/fade/conversations/${encodeURIComponent(id)}`),
+  /** `thinking`: he is mid-turn right now (the app started it: a pre-flight finished); his reply is not in `messages` until it is whole */
+  conversation: (id: string) => request<{ messages: FadeMessage[]; thinking?: boolean; thread: FadeThread | null }>(`/api/fade/conversations/${encodeURIComponent(id)}`),
   threads: () => request<{ threads: FadeThread[] }>('/api/fade/threads'),
   thread: (id: string) => request<FadeThread>(`/api/fade/threads/${encodeURIComponent(id)}`),
   renameThread: (id: string, title: string) => request<FadeThread>(`/api/fade/threads/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ title }) }),

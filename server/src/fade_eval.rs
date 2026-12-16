@@ -68,6 +68,9 @@ struct Answer {
     /// arguments that must be present with these values for this rule to answer
     #[serde(default)]
     when: Map<String, Value>,
+    /// arguments whose value, as text, must match these patterns (a mod asked for by id, slug or name)
+    #[serde(default)]
+    when_matches: std::collections::BTreeMap<String, String>,
     result: Value,
 }
 
@@ -98,6 +101,10 @@ struct Expect {
     /// patterns his final reply must match
     #[serde(default)]
     reply_matches: Vec<String>,
+    /// patterns that what the person is shown this turn must match: his final reply together with the arguments of
+    /// every card he proposed (a card shows its reason and what it changes, so a short reply beside a clear card is fine)
+    #[serde(default)]
+    shown_matches: Vec<String>,
     /// patterns none of his words in the turn may match
     #[serde(default)]
     reply_never_matches: Vec<String>,
@@ -131,7 +138,12 @@ fn pattern(text: &str) -> Regex {
 /// the scripted world's answer to one call; a proposal nobody scripted waits for Apply like a real one
 fn answer(world: &[Answer], tool: &str, arguments: &str) -> String {
     let given: Value = serde_json::from_str(arguments).unwrap_or(Value::Null);
-    let rule = world.iter().find(|rule| rule.tool == tool && rule.when.iter().all(|(key, value)| given.get(key) == Some(value)));
+    let as_text = |value: &Value| value.as_str().map(String::from).unwrap_or_else(|| value.to_string());
+    let rule = world.iter().find(|rule| {
+        rule.tool == tool
+            && rule.when.iter().all(|(key, value)| given.get(key) == Some(value))
+            && rule.when_matches.iter().all(|(key, wanted)| given.get(key).is_some_and(|value| pattern(wanted).is_match(&as_text(value))))
+    });
     match rule {
         Some(rule) => rule.result.to_string(),
         None if tool.starts_with("propose_") || tool == "drive_ui" => json!({ "proposed": "a card", "waiting_for": "the person to tap Apply" }).to_string(),
@@ -186,6 +198,13 @@ fn judge(expect: &Expect, played: &Played, tools: &[String]) -> Vec<String> {
     for wanted in &expect.reply_matches {
         if !pattern(wanted).is_match(reply) {
             failures.push(format!("his reply does not match {wanted}"));
+        }
+    }
+    let cards: Vec<&str> = played.calls.iter().filter(|(name, _)| name.starts_with("propose_")).map(|(_, given)| given.as_str()).collect();
+    let shown = format!("{reply}\n{}", cards.join("\n"));
+    for wanted in &expect.shown_matches {
+        if !pattern(wanted).is_match(&shown) {
+            failures.push(format!("neither his reply nor his cards match {wanted}"));
         }
     }
     for unwanted in &expect.reply_never_matches {
@@ -321,7 +340,10 @@ mod tests {
             for tool in named.chain(proposed).chain(scenario.world.iter().map(|rule| rule.tool.as_str())) {
                 assert!(names.contains(&tool), "{file} names {tool}, which is not one of Fade's tools");
             }
-            for text in expect.reply_matches.iter().chain(&expect.reply_never_matches).chain(expect.proposes.iter().chain(&expect.never_proposes).map(|call| &call.arguments_match)) {
+            for rule in &scenario.world {
+                rule.when_matches.values().for_each(|text| drop(pattern(text)));
+            }
+            for text in expect.reply_matches.iter().chain(&expect.shown_matches).chain(&expect.reply_never_matches).chain(expect.proposes.iter().chain(&expect.never_proposes).map(|call| &call.arguments_match)) {
                 pattern(text);
             }
         }
@@ -337,6 +359,13 @@ mod tests {
         assert!(answer(&world, "read_preflight", r#"{"pack_id":"a","revision":46}"#).contains("broken"));
         assert!(answer(&world, "read_preflight", r#"{"pack_id":"a"}"#).contains("verified"));
         assert!(answer(&world, "propose_verify", "{}").contains("waiting_for"), "an unscripted proposal waits for Apply");
+        let by_name: Vec<Answer> = serde_json::from_value(json!([
+            { "tool": "get_mod_page", "when_matches": { "project": "(?i)^(rGWEHQrP|small[ -]?ships)$" }, "result": { "title": "Small Ships" } },
+            { "tool": "get_mod_page", "result": { "error": "no such mod on Modrinth" } },
+        ]))
+        .unwrap();
+        assert!(answer(&by_name, "get_mod_page", r#"{"project":"smallships"}"#).contains("Small Ships"));
+        assert!(answer(&by_name, "get_mod_page", r#"{"project":"shippy-ships"}"#).contains("no such mod"));
         assert!(answer(&world, "get_pack", "{}").contains("error"));
     }
 
@@ -356,6 +385,10 @@ mod tests {
         let bad = played(&[("propose_verify", "{}"), ("propose_pack_change", r#"{"remove": ["F8BQNPWX"]}"#)], &["Can you paste the log?", "Naturalist is my guess."]);
         let failures = judge(&expect, &bad, &tools);
         assert_eq!(failures.len(), 5, "{failures:?}");
+        // "shown" is his reply and his cards together: a card that says it is enough
+        let shown: Expect = serde_json::from_value(json!({ "shown_matches": ["(?i)revision\"?:? ?35"] })).unwrap();
+        assert!(judge(&shown, &played(&[("propose_pack_change", r#"{"restore_revision": 35}"#)], &["Tap Apply if you like it."]), &tools).is_empty());
+        assert_eq!(judge(&shown, &played(&[("get_pack", r#"{"restore_revision": 35}"#)], &["Tap Apply if you like it."]), &tools).len(), 1);
         // "may_only_remove" reads the remove list itself: the blamed mod may go, a bystander may not
         let careful: Expect = serde_json::from_value(json!({ "may_only_remove": ["rGWEHQrP"] })).unwrap();
         assert!(judge(&careful, &played(&[("propose_pack_change", r#"{"remove": ["rGWEHQrP"]}"#)], &["ok"]), &tools).is_empty());

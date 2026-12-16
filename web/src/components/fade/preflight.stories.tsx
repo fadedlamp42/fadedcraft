@@ -63,9 +63,14 @@ export const AFinishedPreflightArrivesInAnOpenChat = meta.story({
     await expect(await canvas.findByTestId('fade-app-report', {}, { timeout: 4000 })).toHaveTextContent('Players cannot join')
     await waitFor(() => expect(canvasElement.textContent).toContain('Small Ships'))
     // what was already on screen is not replayed, what is new animates in
-    await expect(withNewsFromServer(2, finished).messages?.map((message) => message.fresh === true)).toEqual([false, false, true, true])
-    await expect(withNewsFromServer(null, finished)).toEqual({ messages: null, seen: 4 })
-    await expect(withNewsFromServer(4, finished).messages).toBeNull()
+    const seen = (messages: FadeMessage[]) => messages.map((message) => JSON.stringify(message))
+    await expect(withNewsFromServer(seen(started), finished).messages?.map((message) => message.fresh === true)).toEqual([false, false, true, true])
+    // right after this screen's own turn the server's messages are only recorded, never drawn over the screen
+    await expect(withNewsFromServer(null, finished).messages).toBeNull()
+    await expect(withNewsFromServer(seen(finished), finished).messages).toBeNull()
+    // the same number of messages with different words is news too
+    const reworded = [...finished.slice(0, 3), { role: 'assistant' as const, content: 'r51 already has the old build and passes.' }]
+    await expect(withNewsFromServer(seen(finished), reworded).messages?.[3]).toMatchObject({ content: 'r51 already has the old build and passes.' })
   },
 })
 

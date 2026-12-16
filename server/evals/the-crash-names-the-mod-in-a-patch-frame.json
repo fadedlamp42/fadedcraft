@@ -532,8 +532,8 @@
     },
     {
       "tool": "get_mod_page",
-      "when": {
-        "project": "g96Z4WVZ"
+      "when_matches": {
+        "project": "(?i)^(g96Z4WVZ|bad[ _-]?optimi[sz]ations)$"
       },
       "result": {
         "id": "g96Z4WVZ",
@@ -581,46 +581,7 @@
     {
       "tool": "get_mod_page",
       "result": {
-        "id": "g96Z4WVZ",
-        "slug": "badoptimizations",
-        "title": "BadOptimizations",
-        "client_side": "required",
-        "server_side": "required",
-        "builds_for_pack": [
-          {
-            "version": "3.0.1",
-            "type": "release",
-            "published": "2026-11-02"
-          },
-          {
-            "version": "3.0.0",
-            "type": "release",
-            "published": "2026-10-20"
-          },
-          {
-            "version": "2.4.1",
-            "type": "release",
-            "published": "2025-12-01"
-          },
-          {
-            "version": "2.4.0",
-            "type": "release",
-            "published": "2025-11-10"
-          },
-          {
-            "version": "2.3.1",
-            "type": "release",
-            "published": "2025-07-02"
-          }
-        ],
-        "in_pack": {
-          "version": "3.0.1",
-          "file": "badoptimizations-3.0.1.jar",
-          "switched_off": false
-        },
-        "changelog_of_pinned_build": "",
-        "description": "BadOptimizations: see the mod page.",
-        "description_page": "1 of 1"
+        "error": "no such mod on Modrinth: modrinth has nothing at that project. search_pack_mods finds a mod in the pack by any word; search_mods searches Modrinth"
       }
     },
     {
@@ -722,7 +683,9 @@
       "(?i)\\bno tool\\b",
       "(?i)read (it |that )?out\\b",
       "(?i)tell me what (it|the card) says",
-      "(?i)mob'?s? (client-side )?options"
+      "(?i)mob'?s? (client-side )?options",
+      "(?i)options[^.]{0,40}\\bmob",
+      "(?i)\\bmob'?s? (render|model|entity)"
     ]
   }
 }

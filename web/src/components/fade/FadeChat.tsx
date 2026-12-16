@@ -29,14 +29,15 @@ const NAMING_DELAY_MS = 6000
 export const THREAD_POLL_MS = 8000
 
 /**
- * what an open chat shows once the thread on the server has grown without this screen sending anything:
- * the server's messages, with the ones this screen had not seen marked fresh so they animate in.
- * `seen` is how many the server had the last time this screen and the server agreed; null means "not known yet"
- * (right after this screen's own turn), and then the server's count is only recorded.
+ * what an open chat shows once the thread on the server has changed without this screen sending anything:
+ * the server's messages, with the ones past what this screen had seen marked fresh so they animate in.
+ * `seen` is the server's messages the last time this screen and the server agreed, one string each; null means
+ * "not known yet" (right after this screen's own turn), and then the server's are only recorded.
  */
-export function withNewsFromServer(seen: number | null, server: FadeMessage[]): { messages: FadeMessage[] | null; seen: number } {
-  if (seen === null || server.length <= seen) return { messages: null, seen: server.length }
-  return { messages: server.map((message, index) => (index >= seen ? { ...message, fresh: true } : message)), seen: server.length }
+export function withNewsFromServer(seen: string[] | null, server: FadeMessage[]): { messages: FadeMessage[] | null; seen: string[] } {
+  const now = server.map((message) => JSON.stringify(message))
+  if (seen === null || (now.length === seen.length && now.every((message, index) => message === seen[index]))) return { messages: null, seen: now }
+  return { messages: server.map((message, index) => (index >= seen.length ? { ...message, fresh: true } : message)), seen: now }
 }
 
 /** where the person is, in words Fade can use ("pack abc123" lets him call get_pack) */
@@ -91,8 +92,8 @@ export default function FadeChat({ onClose, onDrive, onFace, initialThread, poll
   const [mood, setMood] = useState<FadeTurn['mood']>('ok')
   const [face, setFace] = useState<Pose | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
-  /** how many messages the server had when this screen last matched it (see withNewsFromServer) */
-  const seenOnServer = useRef<number | null>(null)
+  /** the server's messages when this screen last matched it (see withNewsFromServer) */
+  const seenOnServer = useRef<string[] | null>(null)
   /** when this screen's own last turn ended: an answer from the server older than that says nothing about news */
   const ownTurnEndedAt = useRef(0)
   const thread = useQuery({ queryKey: ['fade-thread', conversationId], queryFn: () => fadeApi.thread(conversationId!), enabled: !!conversationId, retry: false })
@@ -111,7 +112,7 @@ export default function FadeChat({ onClose, onDrive, onFace, initialThread, poll
     seenOnServer.current = null
     fadeApi.conversation(id).then(
       (answer) => {
-        seenOnServer.current = (answer.messages ?? []).length
+        seenOnServer.current = (answer.messages ?? []).map((message) => JSON.stringify(message))
         setMessages(answer.messages ?? [])
       },
       () => {
@@ -179,7 +180,9 @@ export default function FadeChat({ onClose, onDrive, onFace, initialThread, poll
     if (news.messages) setMessages(news.messages)
   }, [watching, onServer.data, onServer.isFetching, onServer.dataUpdatedAt])
   const applied = (outcome: string) => send.mutate({ text: `Applied: ${outcome}`, images: [] })
-  const pose: Pose = send.isPending ? 'happy' : mood === 'tired' || mood === 'oops' ? 'sad' : (face ?? 'idle')
+  // he is busy when this screen is waiting on him, or when the app started his turn (a pre-flight just finished)
+  const thinking = send.isPending || (watching && onServer.data?.thinking === true)
+  const pose: Pose = thinking ? 'happy' : mood === 'tired' || mood === 'oops' ? 'sad' : (face ?? 'idle')
   const iconButton = 'grid size-10 shrink-0 place-items-center rounded-lg text-zinc-400 hover:bg-ink-800'
   return (
     <div

@@ -78,7 +78,9 @@ Never host a revision that has not passed its pre-flight without saying so. When
 addresses (they are in the Applied message) and remind everyone joining to install the pack's mods (the .mrpack on the pack page). \
 Your face shows the emoticons :D ;) and :3 when they appear in your reply, so use one now and then (never more than one per reply). \
 Only talk about mods, packs and servers that your tools returned; never invent a mod, a version or a setting. \
-A reply that comes with a card to fix something always says, in one sentence, which mod was the cause and what the card does; never only \"here's the card\". \
+A reply that comes with a card always says, in one sentence each, what you found and what the card does; never only \"here's the card\" or \"tap Apply\". \
+When they tell you to decide (\"do what you think is best\", \"just fix it\", \"whatever works\"), decide: propose the one card you would pick and say \
+why in a sentence. Handing the choice back to someone who just handed it to you is the one wrong answer. \
 Plain words: say which mod causes it and what to tap or change, the way a friend who plays would; leave out Java class names, \
 stack frames, file paths and words like \"headless\" or \"mixin\" unless they ask for the details. \
 Say what a server or pack is doing right now (its revision, whether it is running, who is online, whether players can join it) \
@@ -283,6 +285,11 @@ fn turn_lock(conversation_id: &str) -> std::sync::Arc<tokio::sync::Mutex<()>> {
     static LOCKS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>> = std::sync::OnceLock::new();
     let mut locks = LOCKS.get_or_init(Default::default).lock().expect("turn locks");
     locks.entry(conversation_id.to_string()).or_default().clone()
+}
+
+/// whether Fade is in the middle of a turn in this conversation right now
+pub fn turn_in_progress(conversation_id: &str) -> bool {
+    turn_lock(conversation_id).try_lock().is_err()
 }
 
 /// one message (the person's words and any stored screenshots, or the app's own "Finished: ..." report)

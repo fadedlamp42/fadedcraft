@@ -311,8 +311,46 @@
     },
     {
       "tool": "get_mod_page",
-      "when": {
-        "project": "KJe6y9Eu"
+      "when_matches": {
+        "project": "(?i)^(iDiIfZLX|season[ _-]?hud([ _-]?fabric)?)$"
+      },
+      "result": {
+        "id": "iDiIfZLX",
+        "slug": "seasonhud-fabric",
+        "title": "SeasonHud-Fabric",
+        "client_side": "required",
+        "server_side": "required",
+        "builds_for_pack": [
+          {
+            "version": "1.20.1-2.0.12",
+            "type": "release",
+            "published": "2026-11-20"
+          },
+          {
+            "version": "1.20.1-2.0.10",
+            "type": "release",
+            "published": "2026-06-01"
+          },
+          {
+            "version": "1.20.1-2.0.9",
+            "type": "release",
+            "published": "2026-03-14"
+          }
+        ],
+        "in_pack": {
+          "version": "1.20.1-2.0.12",
+          "file": "seasonhud-fabric-1.20.1-2.0.12.jar",
+          "switched_off": false
+        },
+        "changelog_of_pinned_build": "Requires Fabric Seasons 2.4.2-BETA or newer.",
+        "description": "SeasonHud-Fabric: see the mod page.",
+        "description_page": "1 of 1"
+      }
+    },
+    {
+      "tool": "get_mod_page",
+      "when_matches": {
+        "project": "(?i)^(KJe6y9Eu|(fabric[ _-]?)?seasons)$"
       },
       "result": {
         "id": "KJe6y9Eu",
@@ -354,80 +392,8 @@
     },
     {
       "tool": "get_mod_page",
-      "when": {
-        "project": "iDiIfZLX"
-      },
       "result": {
-        "id": "iDiIfZLX",
-        "slug": "seasonhud-fabric",
-        "title": "SeasonHud-Fabric",
-        "client_side": "required",
-        "server_side": "required",
-        "builds_for_pack": [
-          {
-            "version": "1.20.1-2.0.12",
-            "type": "release",
-            "published": "2026-11-20"
-          },
-          {
-            "version": "1.20.1-2.0.10",
-            "type": "release",
-            "published": "2026-06-01"
-          },
-          {
-            "version": "1.20.1-2.0.9",
-            "type": "release",
-            "published": "2026-03-14"
-          }
-        ],
-        "in_pack": {
-          "version": "1.20.1-2.0.12",
-          "file": "seasonhud-fabric-1.20.1-2.0.12.jar",
-          "switched_off": false
-        },
-        "changelog_of_pinned_build": "Requires Fabric Seasons 2.4.2-BETA or newer.",
-        "description": "SeasonHud-Fabric: see the mod page.",
-        "description_page": "1 of 1"
-      }
-    },
-    {
-      "tool": "get_mod_page",
-      "result": {
-        "id": "KJe6y9Eu",
-        "slug": "fabric-seasons",
-        "title": "Fabric Seasons",
-        "client_side": "required",
-        "server_side": "required",
-        "builds_for_pack": [
-          {
-            "version": "2.3+1.20",
-            "type": "release",
-            "published": "2023-07-07"
-          },
-          {
-            "version": "2.4.2-BETA+1.20",
-            "type": "beta",
-            "published": "2024-06-18"
-          },
-          {
-            "version": "2.4.1-BETA+1.20",
-            "type": "beta",
-            "published": "2024-05-30"
-          },
-          {
-            "version": "2.2+1.20",
-            "type": "release",
-            "published": "2023-06-12"
-          }
-        ],
-        "in_pack": {
-          "version": "2.3+1.20",
-          "file": "fabric-seasons-2.3+1.20.jar",
-          "switched_off": false
-        },
-        "changelog_of_pinned_build": "",
-        "description": "Fabric Seasons: see the mod page.",
-        "description_page": "1 of 1"
+        "error": "no such mod on Modrinth: modrinth has nothing at that project. search_pack_mods finds a mod in the pack by any word; search_mods searches Modrinth"
       }
     },
     {

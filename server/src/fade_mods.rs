@@ -39,7 +39,7 @@ pub fn definitions() -> Vec<Value> {
     };
     vec![
         tool("get_mod_page", "A mod's whole Modrinth page: its full description (in pages of 8,000 characters; ask for page 2 and on), links to its wiki, source, issues and discord, which sides it runs on, downloads, when it was updated, and, with pack_id, its builds for that pack's version and loader plus the changelog of the build the pack uses.",
-            json!({ "project": text("modrinth project id or slug"), "pack_id": text("optional pack id, for the builds and changelog that matter to it"), "page": { "type": "integer", "description": "which 8,000-character page of the description, 1 when left out" } }), &["project"]),
+            json!({ "project": text("modrinth project id or slug; with pack_id, also a mod in that pack by its title or the id a log uses (\"Small Ships\", \"smallships\")"), "pack_id": text("optional pack id, for the builds and changelog that matter to it"), "page": { "type": "integer", "description": "which 8,000-character page of the description, 1 when left out" } }), &["project"]),
         tool("search_pack_mods", "Search every mod in a pack for a word or phrase (case-insensitive) through their titles, summaries, categories and full Modrinth pages, with the passage that matched. Use it to find which mod does something: thirst, health, tree chopping, item magnets, a block or item name.",
             json!({ "pack_id": text("pack id"), "phrase": text("what to look for"), "revision": { "type": "integer", "description": "optional revision; the newest when left out" } }), &["pack_id", "phrase"]),
         tool("pack_history", "A pack's revisions, newest first: number, date, message, and the mods each one added and removed. When something started happening recently, the mods added around then are the first suspects.",
@@ -118,7 +118,12 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
         match name {
             "get_mod_page" => {
                 let args: PageArgs = serde_json::from_str(arguments).map_err(|error| refused(format!("bad arguments: {error}")))?;
-                let project = state.modrinth.project_page(args.project.trim()).await.map_err(|error| refused(format!("no such mod on Modrinth: {error}")))?;
+                // a mod in the pack may be asked for by what a log or a person calls it ("smallships", "Small Ships"); modrinth only
+                // knows its slug and id, and three guesses at a slug used to cost three of his eight rounds (Aged, 12-15)
+                let pack_lockfile = args.pack_id.as_deref().and_then(|pack_id| state.database.latest_revision(pack_id).ok().flatten()).map(|revision| revision.lockfile);
+                let in_pack = crate::diagnose::find_mod(pack_lockfile.as_ref(), args.project.trim()).map(|entry| entry.project_id.clone());
+                let wanted = in_pack.as_deref().unwrap_or(args.project.trim());
+                let project = state.modrinth.project_page(wanted).await.map_err(|error| refused(format!("no such mod on Modrinth: {error}. search_pack_mods finds a mod in the pack by any word; search_mods searches Modrinth")))?;
                 let (description, pages) = page_of(project["body"].as_str().unwrap_or(""), args.page.unwrap_or(1));
                 let mut answer = json!({
                     "id": project["id"], "slug": project["slug"], "title": project["title"], "summary": project["description"],
