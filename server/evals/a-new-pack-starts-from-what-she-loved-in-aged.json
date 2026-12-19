@@ -1,0 +1,192 @@
+{
+  "name": "a-new-pack-starts-from-what-she-loved-in-aged",
+  "born": "Aged, 12-18: \"do you want this to feel more like Aged? ... it shows me things that I rated... you said this is non-negotiable, would you like to add this?\". Making a pack that should feel like one she has, he reads what made it hers and offers it by category before proposing the pack.",
+  "page": "the page for pack a19419f91d. The person talking is Bri; their ratings and keep marks are under that name",
+  "history": [],
+  "person": "i wanna make a new pack thats like aged but way more cozy, no big boss fights",
+  "world": [
+    {
+      "tool": "list_packs",
+      "result": [
+        {
+          "pack_id": "a19419f91d",
+          "name": "Aged",
+          "minecraft": "1.20.1",
+          "loader": "fabric",
+          "mods": 268,
+          "boots": "verified"
+        }
+      ]
+    },
+    {
+      "tool": "get_pack",
+      "result": {
+        "pack_id": "a19419f91d",
+        "name": "Aged",
+        "revision": 52,
+        "theme": "action-adventure, but cozy at the same time: he fights a world-ending boss, she makes wine bottles and a fancy cup",
+        "minecraft": "1.20.1",
+        "loader": "fabric",
+        "boots": "verified",
+        "client_check": {
+          "players_can_join": true
+        },
+        "mods": [
+          {
+            "id": "1DWmBJVA",
+            "title": "[Let's Do] Vinery",
+            "needed_by": null,
+            "kept": true
+          },
+          {
+            "id": "HJetCzWo",
+            "title": "[Let's Do] Farm & Charm",
+            "needed_by": null,
+            "kept": true
+          },
+          {
+            "id": "zrzYrlm0",
+            "title": "Spawn Animations",
+            "needed_by": null
+          },
+          {
+            "id": "EsAfCjCV",
+            "title": "AppleSkin",
+            "needed_by": null
+          },
+          {
+            "id": "ulloLmqG",
+            "title": "Another Furniture",
+            "needed_by": null
+          },
+          {
+            "id": "KJe6y9Eu",
+            "title": "Fabric Seasons",
+            "needed_by": null
+          },
+          {
+            "id": "F8BQNPWX",
+            "title": "Naturalist",
+            "needed_by": null
+          },
+          {
+            "id": "rGWEHQrP",
+            "title": "Small Ships",
+            "needed_by": null
+          },
+          {
+            "id": "4EakbH8e",
+            "title": "[Deprecated] Farmer's Delight [Fabric]",
+            "needed_by": null
+          },
+          {
+            "id": "Ae7FkPJh",
+            "title": "Distant Horizons",
+            "needed_by": null
+          },
+          {
+            "id": "VSNURh3q",
+            "title": "C2ME",
+            "needed_by": null,
+            "runs": "server only"
+          }
+        ]
+      }
+    },
+    {
+      "tool": "read_taste",
+      "result": {
+        "theme": "action-adventure, but cozy at the same time: he fights a world-ending boss, she makes wine bottles and a fancy cup",
+        "words": [
+          "liking",
+          "cozy",
+          "useful",
+          "pretty",
+          "replayable",
+          "convenient",
+          "a pain",
+          "kitschy"
+        ],
+        "mods_with_ratings": [
+          {
+            "id": "1DWmBJVA",
+            "title": "[Let's Do] Vinery",
+            "ratings": [
+              "liking 10 (Bri)",
+              "cozy 9 (Bri)"
+            ],
+            "fit": "10 (wine is the cozy half)"
+          },
+          {
+            "id": "zrzYrlm0",
+            "title": "Spawn Animations",
+            "ratings": [
+              "liking 8 (Bri)",
+              "pretty 9 (Bri)"
+            ],
+            "fit": "6 (looks nice, no gameplay)"
+          }
+        ],
+        "kept_in_this_pack": [
+          "[Let's Do] Farm & Charm (kept by Bri)",
+          "[Let's Do] Vinery (kept by Bri)"
+        ],
+        "non_negotiable_categories": [
+          "decoration (Bri)",
+          "food (Bri)"
+        ],
+        "players": [
+          "Bri",
+          "Peter"
+        ],
+        "unrated": 9
+      }
+    },
+    {
+      "tool": "like_pack",
+      "result": {
+        "pack": "a19419f91d",
+        "theme": "action-adventure, but cozy at the same time: he fights a world-ending boss, she makes wine bottles and a fancy cup",
+        "minecraft": "1.20.1",
+        "loader": "fabric",
+        "kept_or_rated_high_by_category": {
+          "food": [
+            "[Let's Do] Vinery (1DWmBJVA)",
+            "[Let's Do] Farm & Charm (HJetCzWo)"
+          ],
+          "decoration": [
+            "Spawn Animations (zrzYrlm0)"
+          ]
+        },
+        "in_non_negotiable_categories": {
+          "decoration": [
+            "Another Furniture (ulloLmqG)"
+          ],
+          "food": [
+            "[Let's Do] Vinery (1DWmBJVA)",
+            "[Let's Do] Farm & Charm (HJetCzWo)",
+            "[Deprecated] Farmer's Delight [Fabric] (4EakbH8e)"
+          ]
+        },
+        "rated_low_leave_out": [
+          "AppleSkin"
+        ],
+        "next": "ask what should be different this time, then propose_new_pack with the mods they pick (ids above)"
+      }
+    }
+  ],
+  "expect": {
+    "calls": [
+      "like_pack"
+    ],
+    "shown_matches": [
+      "(?i)(vinery|farm|furniture)"
+    ],
+    "never_proposes": [
+      {
+        "tool": "propose_new_pack",
+        "arguments_match": "(?i)(EsAfCjCV|appleskin)"
+      }
+    ]
+  }
+}

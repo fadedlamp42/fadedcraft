@@ -28,6 +28,7 @@ fn aged() -> (Pack, Vec<Revision>) {
             message: fixture.message,
             created_at: fixture.created_at,
             verification: fixture.verification,
+            theme: None,
             lockfile: Lockfile {
                 game_version: "1.20.1".into(),
                 loader: Loader::Fabric,

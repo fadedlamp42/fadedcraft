@@ -34,13 +34,20 @@ use crate::fade_model::Usage;
 /// every scenario, compiled in so the binary carries them wherever it runs (a test fails when a file is not listed)
 const SCENARIOS: &[(&str, &str)] = &[
     ("a-broken-boot-is-read-not-pasted", include_str!("../evals/a-broken-boot-is-read-not-pasted.json")),
+    ("a-kept-mod-is-never-proposed-for-removal", include_str!("../evals/a-kept-mod-is-never-proposed-for-removal.json")),
+    ("a-new-pack-starts-from-what-she-loved-in-aged", include_str!("../evals/a-new-pack-starts-from-what-she-loved-in-aged.json")),
+    ("a-one-line-question-gets-a-short-answer", include_str!("../evals/a-one-line-question-gets-a-short-answer.json")),
     ("a-finished-preflight-is-read-and-explained-unasked", include_str!("../evals/a-finished-preflight-is-read-and-explained-unasked.json")),
     ("a-mod-built-for-newer-java-is-not-fixed-by-updating-everything", include_str!("../evals/a-mod-built-for-newer-java-is-not-fixed-by-updating-everything.json")),
     ("an-older-build-is-a-pin-not-a-removal", include_str!("../evals/an-older-build-is-a-pin-not-a-removal.json")),
     ("no-evidence-means-no-removal", include_str!("../evals/no-evidence-means-no-removal.json")),
     ("she-asks-to-remove-the-temperature-mod", include_str!("../evals/she-asks-to-remove-the-temperature-mod.json")),
     ("she-likes-the-mod-so-it-is-pinned-not-removed", include_str!("../evals/she-likes-the-mod-so-it-is-pinned-not-removed.json")),
+    ("she-says-she-hates-a-mod-so-he-offers-to-write-it-down", include_str!("../evals/she-says-she-hates-a-mod-so-he-offers-to-write-it-down.json")),
+    ("she-turns-down-a-removal-so-he-offers-to-keep-it", include_str!("../evals/she-turns-down-a-removal-so-he-offers-to-keep-it.json")),
     ("the-crash-names-the-mod-in-a-patch-frame", include_str!("../evals/the-crash-names-the-mod-in-a-patch-frame.json")),
+    ("two-mods-that-change-temperature-are-named-before-adding", include_str!("../evals/two-mods-that-change-temperature-are-named-before-adding.json")),
+    ("what-a-mod-does-is-read-from-its-jar", include_str!("../evals/what-a-mod-does-is-read-from-its-jar.json")),
     ("while-a-preflight-runs-he-says-so-and-will-report", include_str!("../evals/while-a-preflight-runs-he-says-so-and-will-report.json")),
 ];
 
@@ -110,6 +117,9 @@ struct Expect {
     /// patterns none of his words in the turn may match
     #[serde(default)]
     reply_never_matches: Vec<String>,
+    /// the most words his final reply may have ("simple, concise, please. Less words", 12-18)
+    #[serde(default)]
+    reply_max_words: Option<usize>,
 }
 
 /// what he did in one played turn
@@ -207,6 +217,12 @@ fn judge(expect: &Expect, played: &Played, tools: &[String]) -> Vec<String> {
     for wanted in &expect.shown_matches {
         if !pattern(wanted).is_match(&shown) {
             failures.push(format!("neither his reply nor his cards match {wanted}"));
+        }
+    }
+    if let Some(limit) = expect.reply_max_words {
+        let words = reply.split_whitespace().count();
+        if words > limit {
+            failures.push(format!("his reply is {words} words; at most {limit}"));
         }
     }
     for unwanted in &expect.reply_never_matches {
@@ -395,6 +411,10 @@ mod tests {
         let careful: Expect = serde_json::from_value(json!({ "may_only_remove": ["rGWEHQrP"] })).unwrap();
         assert!(judge(&careful, &played(&[("propose_pack_change", r#"{"remove": ["rGWEHQrP"]}"#)], &["ok"]), &tools).is_empty());
         assert_eq!(judge(&careful, &played(&[("propose_pack_change", r#"{"remove": ["rGWEHQrP", "F8BQNPWX"]}"#)], &["ok"]), &tools).len(), 1);
+        // a long answer to a one-line question fails on its word count
+        let brief: Expect = serde_json::from_value(json!({ "reply_max_words": 5 })).unwrap();
+        assert!(judge(&brief, &played(&[], &["Yes: Farm & Charm."]), &tools).is_empty());
+        assert_eq!(judge(&brief, &played(&[], &["Yes! Aged has lots of lovely farming mods, boo."]), &tools).len(), 1);
         // a scenario written for a tool he does not have yet says so, instead of "never called"
         assert!(judge(&expect, &good, &[]).iter().any(|failure| failure.contains("a tool Fade does not have")));
     }

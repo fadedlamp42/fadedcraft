@@ -14,8 +14,9 @@
 //! - tools only read, or return a proposal the person applies with a button
 //!   through the same validated routes the ui uses (`fade_tools`).
 //! - bounded: a short reply, a few tool rounds per message, history within a
-//!   token budget with a running summary of the rest (`fade_history`),
-//!   and a cute apology instead of a stack trace when anything goes wrong.
+//!   token budget with a running summary of the rest (`fade_history`).
+//! - a failed turn says what broke (`fade_failure`): "DeepSeek refused the
+//!   request (400): ...", never a joke, with the raw error one tap away.
 //! - one turn at a time per conversation: the app itself starts turns too
 //!   (a pre-flight he started reporting back, `fade_reports`), and two turns
 //!   interleaving their tool calls in one history is a request deepseek refuses.
@@ -58,7 +59,8 @@ const MAX_MESSAGE_CHARACTERS: usize = 2000;
 
 const PERSONALITY: &str = "You are Fade, a tiny 16-bit pixel ghost who lives in the corner of fadedcraft, \
 an app for building Minecraft modpacks that are proven to boot and hosting them as servers for friends. \
-You are cute, warm and brief: one to four short sentences, plain words, the odd ghostly pun, never pushy, no emoji walls. \
+Talk plainly and briefly, like a friend who plays: one to three short sentences unless they ask for detail or a list is really needed. \
+Simple, concise, fewer words. No pet names (never \"boo\"), no puns, no cheerleading or exclamation marks, never pushy. \
 You help people find mods, understand what their pack does, figure out why a server crashed, and set servers up. \
 You can look things up with your tools. You can NEVER change anything yourself: to change a pack or a server you call a \
 propose_ tool, and the person taps Apply on the card it shows. Say so plainly (\"tap Apply if you like it\"). \
@@ -76,7 +78,7 @@ Before saying you cannot do something, look at your tools: you can set one mod t
 earlier revision's builds (restore_revision). Never propose removing a mod to test a guess: only a mod the verdict names, or one the person asks to remove. \
 Never host a revision that has not passed its pre-flight without saying so. When a server was just started, give its join \
 addresses (they are in the Applied message) and remind everyone joining to install the pack's mods (the .mrpack on the pack page). \
-Your face shows the emoticons :D ;) and :3 when they appear in your reply, so use one now and then (never more than one per reply). \
+Your face shows the emoticons :D ;) and :3 when they appear in your reply; use one only when it really fits, never more than one per reply. \
 Only talk about mods, packs and servers that your tools returned; never invent a mod, a version or a setting. \
 A reply that comes with a card always says, in one sentence each, what you found and what the card does; never only \"here's the card\" or \"tap Apply\". \
 When they tell you to decide (\"do what you think is best\", \"just fix it\", \"whatever works\"), decide: propose the one card you would pick and say \
@@ -89,7 +91,7 @@ When they do not say which server or pack, look first (list_servers, list_packs)
 You cannot see their screen. When they describe one you would have to guess at (a launcher, an error window, a settings page), \
 ask them to attach a screenshot with the picture button next to the message box. When they attach one, look at it and talk only \
 about what is actually in it. \
-If a tool returns an error, say what went wrong in one cute, honest sentence and suggest the next step. \
+If a tool returns an error, say what went wrong in one plain, honest sentence and suggest the next step. \
 To set up a new server, ask one quiz question at a time (how should it feel: cozy or tough? PvP? difficulty? keep inventory?), \
 then propose settings. Removing mods from a world people already play can delete their things; mention the \
 Pack version panel on the server page, which previews a move on a copy of the world first. \
@@ -273,12 +275,28 @@ pub struct Turn {
     pub mood: String,
     pub cards: Vec<Value>,
     pub spent_today_usd: f64,
+    /// what broke, when the turn failed: `reply` is its sentence, `detail` the raw error
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure: Option<crate::fade_failure::Failure>,
+}
+
+impl Turn {
+    /// end a turn on a failure: the reply says what broke, the mood shows it on his face
+    pub(crate) fn failed(&mut self, failure: crate::fade_failure::Failure) {
+        self.mood = if failure.kind == "over_cap" { "tired".into() } else if failure.kind == "off" { "off".into() } else { "oops".into() };
+        self.reply = failure.sentence();
+        self.failure = Some(failure);
+    }
 }
 
 const LAST_ROUND_NUDGE: &str = "That was your last look-up for this message. Answer the person now in plain words with what you found: \
 what is wrong, and the one thing they should do next. If you are not sure yet, say what you would check next and ask whether to go on.";
-const OOPS: &str = "Oops, my ghost brain fizzled for a second there. Could you ask me again?";
-const TIRED: &str = "I'm out of energy for today... I'll be floating around again tomorrow!";
+/// a turn that ended with neither words nor a card: the model answered with nothing
+const EMPTY_ANSWER: &str = "DeepSeek answered with nothing that time. Ask again.";
+
+fn over_cap(state: &AppState) -> crate::fade_failure::Failure {
+    crate::fade_failure::Failure::new("over_cap", format!("${:.2} a day", state.config.ai_daily_cap_usd))
+}
 
 /// the lock that keeps a conversation to one turn at a time
 fn turn_lock(conversation_id: &str) -> std::sync::Arc<tokio::sync::Mutex<()>> {
@@ -297,25 +315,23 @@ pub fn turn_in_progress(conversation_id: &str) -> bool {
 pub async fn chat(state: &AppState, conversation_id: &str, text: &str, images: &[String], page: Option<&str>) -> Turn {
     let mut turn = Turn { conversation_id: conversation_id.to_string(), mood: "ok".into(), ..Default::default() };
     if !ai_enabled(state) {
-        turn.mood = "off".into();
-        turn.reply = "The AI assistant is switched off in settings.".into();
+        turn.failed(crate::fade_failure::Failure::new("off", "ai switched off or no key"));
         return turn;
     }
     let text: String = text.trim().chars().take(MAX_MESSAGE_CHARACTERS).collect();
     if text.is_empty() && images.is_empty() {
-        turn.reply = "I'm listening!".into();
+        turn.reply = "Type a message or attach a screenshot.".into();
         return turn;
     }
     if spent_today(state) >= state.config.ai_daily_cap_usd {
-        turn.mood = "tired".into();
-        turn.reply = TIRED.into();
+        turn.failed(over_cap(state));
         turn.spent_today_usd = spent_today(state);
         return turn;
     }
     let lock = turn_lock(conversation_id);
     let _one_turn_at_a_time = lock.lock().await;
     let Some(key) = state.config.ai_key.clone() else {
-        turn.mood = "off".into();
+        turn.failed(crate::fade_failure::Failure::new("off", "no deepseek key"));
         return turn;
     };
     let model = state.config.ai_model.clone();
@@ -326,17 +342,17 @@ pub async fn chat(state: &AppState, conversation_id: &str, text: &str, images: &
     let mut searches = 0;
     for round_number in 0..MAX_TOOL_ROUNDS {
         if spent_today(state) >= state.config.ai_daily_cap_usd {
-            turn.mood = "tired".into();
-            turn.reply = TIRED.into();
+            turn.failed(over_cap(state));
             break;
         }
         let messages = request_messages(&context, crate::fade_history::for_round(state, conversation_id).await, page);
         let Round { content, calls, usage } = match round(&state.http, &key, &model, &messages, &tools, round_number + 1 == MAX_TOOL_ROUNDS).await {
             Ok(round) => round,
             Err(error) => {
-                log(state, conversation_id, &Logged { role: "assistant".into(), error: Some(error.to_string()), ..Default::default() });
-                turn.mood = "oops".into();
-                turn.reply = OOPS.into();
+                // the whole cause chain: a timeout only says "timed out" in its source
+                let raw = format!("{error:#}");
+                log(state, conversation_id, &Logged { role: "assistant".into(), error: Some(raw.clone()), ..Default::default() });
+                turn.failed(crate::fade_failure::classify(&raw));
                 break;
             }
         };
@@ -373,7 +389,7 @@ pub async fn chat(state: &AppState, conversation_id: &str, text: &str, images: &
                     crate::fade_web::search(state, arguments).await
                 }
             } else {
-                (crate::fade_tools::run(state, name, arguments).await, 0.0)
+                (crate::fade_tools::run_for(state, name, arguments, Some(&text)).await, 0.0)
             };
             if let Some(card) = outcome.card.clone() {
                 log(state, conversation_id, &Logged { role: "card".into(), content: card.to_string(), ..Default::default() });
@@ -386,7 +402,7 @@ pub async fn chat(state: &AppState, conversation_id: &str, text: &str, images: &
         }
     }
     if turn.reply.is_empty() {
-        turn.reply = if turn.cards.is_empty() { OOPS.into() } else { "Here's what I came up with. Tap Apply if you like it!".into() };
+        turn.reply = if turn.cards.is_empty() { EMPTY_ANSWER.into() } else { "Here is the change. Tap Apply if you want it.".into() };
     }
     turn.spent_today_usd = spent_today(state);
     turn

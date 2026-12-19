@@ -49,7 +49,7 @@ pub fn client_installs(entry: &Value) -> bool {
 }
 
 /// fetch a url into the sha1 cache (once), verified, and return the cached path
-async fn cached_download(http: &reqwest::Client, cache: &Path, url: &str, sha1: Option<&str>) -> anyhow::Result<PathBuf> {
+pub(crate) async fn cached_download(http: &reqwest::Client, cache: &Path, url: &str, sha1: Option<&str>) -> anyhow::Result<PathBuf> {
     let name = match sha1 {
         Some(hash) => hash.to_string(),
         None => sha1_hex(url.as_bytes()),

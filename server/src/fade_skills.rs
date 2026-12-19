@@ -25,6 +25,7 @@ const SKILLS: &[(&str, &str)] = &[
     ("investigating-servers", include_str!("../skills/investigating-servers/SKILL.md")),
     ("lag-and-rubberbanding", include_str!("../skills/lag-and-rubberbanding/SKILL.md")),
     ("where-mods-run", include_str!("../skills/where-mods-run/SKILL.md")),
+    ("what-players-like", include_str!("../skills/what-players-like/SKILL.md")),
 ];
 
 /// the ui's glossary, read at build time so Fade, agents and the tooltips can never disagree

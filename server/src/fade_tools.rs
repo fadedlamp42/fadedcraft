@@ -55,6 +55,8 @@ pub(crate) fn tool_definitions(code_reading: bool, web_search: bool) -> Value {
         tools.extend(crate::fade_mods::definitions());
         tools.extend(crate::fade_performance::definitions());
         tools.extend(crate::server_only::definitions());
+        tools.extend(crate::fade_taste::definitions());
+        tools.extend(crate::fade_jar::definitions());
         if code_reading {
             tools.extend(crate::fade_code::definitions());
         }
@@ -237,6 +239,21 @@ fn parse<T: for<'a> Deserialize<'a>>(arguments: &str) -> Result<T, Outcome> {
 }
 
 pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
+    run_for(state, name, arguments, None).await
+}
+
+/// a mod named in what the person said: its title without bracketed tags ("[Let's Do] Vinery" is "Vinery"),
+/// or its slug, letters and digits only. "get rid of temprature mod" names no mod; "remove vinery" names Vinery
+pub fn named_in(said: &str, title: &str, slug: &str) -> bool {
+    let plain = |text: &str| text.chars().filter(|character| character.is_alphanumeric()).collect::<String>().to_lowercase();
+    let untagged = regex::Regex::new(r"\[[^\]]*\]").expect("pattern").replace_all(title, "").to_string();
+    let said = plain(said);
+    [plain(&untagged), plain(slug)].iter().any(|name| name.chars().count() >= 4 && said.contains(name.as_str()))
+}
+
+/// a tool call in a chat turn: `person_said` is the person's message, so a protected mod they named themselves
+/// may leave (12-18: "refuses to remove a protected mod unless she named it in that same message")
+pub async fn run_for(state: &AppState, name: &str, arguments: &str, person_said: Option<&str>) -> Outcome {
     if crate::fade_servers::handles(name) {
         return crate::fade_servers::run(state, name, arguments).await;
     }
@@ -261,6 +278,12 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
     if crate::fade_code::handles(name) {
         return crate::fade_code::run(state, name, arguments).await;
     }
+    if crate::fade_taste::handles(name) {
+        return crate::fade_taste::run(state, name, arguments).await;
+    }
+    if crate::fade_jar::handles(name) {
+        return crate::fade_jar::run(state, name, arguments).await;
+    }
     if crate::server_only::handles(name) {
         return crate::server_only::run(state, arguments).await;
     }
@@ -271,7 +294,7 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
             Err(outcome) => Err(outcome),
         },
         "get_pack" => match parse::<PackArgs>(arguments) {
-            Ok(args) => get_pack(state, &args.pack_id),
+            Ok(args) => get_pack(state, &args.pack_id).await,
             Err(outcome) => Err(outcome),
         },
         "pack_summary" => match parse::<PackArgs>(arguments) {
@@ -283,7 +306,7 @@ pub async fn run(state: &AppState, name: &str, arguments: &str) -> Outcome {
             Err(outcome) => Err(outcome),
         },
         "propose_pack_change" => match parse::<PackChangeArgs>(arguments) {
-            Ok(args) => propose_pack_change(state, args).await,
+            Ok(args) => propose_pack_change(state, args, person_said).await,
             Err(outcome) => Err(outcome),
         },
         "list_bundles" => list_bundles(state),
@@ -322,11 +345,14 @@ fn list_packs(state: &AppState) -> Result<Outcome, Outcome> {
         .collect::<Vec<_>>())))
 }
 
-fn get_pack(state: &AppState, pack_id: &str) -> Result<Outcome, Outcome> {
+async fn get_pack(state: &AppState, pack_id: &str) -> Result<Outcome, Outcome> {
     let pack = state.database.get_pack(pack_id).ok().flatten().ok_or_else(|| refused(format!("no pack {pack_id}; call list_packs")))?;
     let revision = state.database.latest_revision(pack_id).ok().flatten().ok_or_else(|| refused("that pack has no revisions"))?;
+    // every mod that may not leave (a keep mark, a non-negotiable category), so he never proposes it to begin with
+    let everyone: Vec<(String, String)> = revision.lockfile.mods.iter().map(|entry| (entry.project_id.clone(), entry.title.clone())).collect();
+    let protected = crate::taste::protections_for(state, pack_id, &everyone).await.unwrap_or_default();
     Ok(said(json!({
-        "pack_id": pack.id, "name": pack.name, "revision": revision.number,
+        "pack_id": pack.id, "name": pack.name, "revision": revision.number, "theme": revision.theme,
         "minecraft": revision.lockfile.game_version, "loader": revision.lockfile.loader,
         "boots": revision.verification.as_ref().map(|verdict| verdict.status),
         "client_check": crate::client_check::for_fade(revision.verification.as_ref(), Some(&revision.lockfile)),
@@ -335,6 +361,9 @@ fn get_pack(state: &AppState, pack_id: &str) -> Result<Outcome, Outcome> {
             let mut row = json!({ "id": chosen.project_id, "title": chosen.title, "needed_by": chosen.required_by });
             if placement != crate::placement::Placement::Both {
                 row["runs"] = json!(placement.words());
+            }
+            if let Some(protection) = protected.iter().find(|protection| protection.project_id == chosen.project_id) {
+                row["protected"] = json!(protection.reason);
             }
             row
         }).collect::<Vec<_>>(),
@@ -360,11 +389,20 @@ async fn search_mods(state: &AppState, args: SearchArgs) -> Result<Outcome, Outc
         query.loader = serde_json::to_value(revision.lockfile.loader).ok().and_then(|loader| loader.as_str().map(String::from));
     }
     let results = state.modrinth.search(&query).await.map_err(|error| refused(error.to_string()))?;
-    Ok(said(json!(results
+    // a mod a player rated low on liking ("don't ever show me this again") is not suggested again; he is told which
+    let ratings = crate::taste::current_ratings(&state.database, None, None).unwrap_or_default();
+    let disliked = |id: &str| crate::taste::liking_of(&ratings, id).iter().any(|(_, strength)| *strength <= crate::taste::DISLIKED_AT_MOST);
+    let left_out: Vec<String> = results.hits.iter().filter(|hit| disliked(&hit.project_id)).map(|hit| hit.title.clone()).collect();
+    let hits: Vec<Value> = results
         .hits
         .iter()
+        .filter(|hit| !disliked(&hit.project_id))
         .map(|hit| json!({ "id": hit.project_id, "slug": hit.slug, "title": hit.title, "description": hit.description, "downloads": hit.downloads }))
-        .collect::<Vec<_>>())))
+        .collect();
+    if left_out.is_empty() {
+        return Ok(said(json!(hits)));
+    }
+    Ok(said(json!({ "results": hits, "left_out_because_rated_low": left_out })))
 }
 
 /// one mod's place in the dependency graph, with titles, for deciding a removal
@@ -389,7 +427,7 @@ async fn get_dependencies(state: &AppState, args: &DependencyArgs) -> Result<Out
     })))
 }
 
-async fn propose_pack_change(state: &AppState, args: PackChangeArgs) -> Result<Outcome, Outcome> {
+async fn propose_pack_change(state: &AppState, args: PackChangeArgs, person_said: Option<&str>) -> Result<Outcome, Outcome> {
     let retarget = args.game_version.is_some() || args.loader.is_some();
     let other_changes = !args.add.is_empty() || !args.remove.is_empty() || retarget || args.update_all || !args.placements.is_empty() || !args.pin.is_empty();
     if !other_changes && args.restore_revision.is_none() {
@@ -453,6 +491,28 @@ async fn propose_pack_change(state: &AppState, args: PackChangeArgs) -> Result<O
     if !problems.is_empty() {
         return Err(refused(problems.join("; ")));
     }
+    // a mod she kept, or one in a category she calls non-negotiable, never leaves through Fade, whichever way the
+    // removal came about (remove, remove_dependents, a restore, a version change): only she takes the mark off
+    let leaving: Vec<(String, String)> = proposal.diff.removed.iter().map(|gone| (gone.project_id.clone(), gone.title.clone())).collect();
+    let protected = crate::taste::protections_for(state, &args.pack_id, &leaving).await.map_err(|error| refused(error.to_string()))?;
+    let slug_of = |id: &str| proposal.diff.removed.iter().find(|gone| gone.project_id == id).map(|gone| gone.slug.clone()).unwrap_or_default();
+    let (named, refused_ones): (Vec<_>, Vec<_>) = protected.into_iter().partition(|protection| person_said.is_some_and(|said| named_in(said, &protection.title, &slug_of(&protection.project_id))));
+    let named_anyway: Vec<String> = named.iter().map(|protection| protection.reason.clone()).collect();
+    if !refused_ones.is_empty() {
+        let reasons: Vec<String> = refused_ones.iter().map(|protection| protection.reason.clone()).collect();
+        return Err(refused(format!(
+            "protected, so this change is refused: {}. Tell the person plainly. Only they can take a keep mark off (the lock on the pack's mod list) or a category off (Settings); never work around it",
+            reasons.join("; ")
+        )));
+    }
+    let ratings = crate::taste::current_ratings(&state.database, None, Some(&args.pack_id)).unwrap_or_default();
+    let loved: Vec<String> = leaving
+        .iter()
+        .filter_map(|(id, title)| {
+            let high: Vec<String> = ratings.iter().filter(|rating| &rating.project_id == id && rating.strength >= crate::taste::LOVED_AT_LEAST && rating.word != "a pain").map(|rating| format!("{} {} ({})", rating.word, rating.strength, rating.who)).collect();
+            (!high.is_empty()).then(|| format!("{title}: {}", high.join(", ")))
+        })
+        .collect();
     let kept: Vec<String> = proposal.kept.iter().map(|kept| kept.sentence()).collect();
     if proposal.diff.is_empty() {
         if !kept.is_empty() {
@@ -472,11 +532,30 @@ async fn propose_pack_change(state: &AppState, args: PackChangeArgs) -> Result<O
         "added": titles(&proposal.diff.added), "removed": titles(&proposal.diff.removed),
         "kept": kept,
     });
+    // a mod coming in that changes a rule another mod in the pack also changes (two temperature systems) is said
+    // before Apply. builds not read yet are read now in the background, so check_overlaps knows them shortly
+    let added_ids: Vec<String> = proposal.diff.added.iter().map(|added| added.project_id.clone()).collect();
+    let (overlaps, _) = crate::mod_reports::overlaps_in(&state.database, &proposal.lockfile);
+    let new_overlaps: Vec<String> = overlaps.iter().filter(|overlap| overlap.project_ids.iter().any(|id| added_ids.contains(id))).map(|overlap| format!("{}: {}", overlap.mechanic, overlap.mods.join(" / "))).collect();
+    let unread: Vec<crate::model::PackMod> = proposal.lockfile.mods.iter().filter(|entry| added_ids.contains(&entry.project_id) && crate::mod_reports::get(&state.database, &entry.version_id).is_none()).cloned().collect();
+    let added_not_read = unread.len();
+    if !unread.is_empty() {
+        let state = state.clone();
+        tokio::spawn(async move {
+            for entry in unread {
+                crate::mod_reports::build(&state, &entry).await;
+            }
+        });
+    }
     // kept removals are told to Fade too, so he never quietly drops a mod and guesses
     let for_model = json!({
         "proposed": proposal.diff.summary(), "added": card["added"], "removed": card["removed"],
         "builds_changed": builds_changed.iter().take(70).collect::<Vec<_>>(), "builds_changed_count": builds_changed.len(),
         "not_removed": kept, "waiting_for": "the person to tap Apply",
+        "changes_the_same_rule_as": (!new_overlaps.is_empty()).then_some(&new_overlaps),
+        "added_mods_not_read_yet": (added_not_read > 0).then_some(added_not_read),
+        "protected_but_named": (!named_anyway.is_empty()).then(|| format!("{}. They named it, so the card removes it; say in one line that it was protected", named_anyway.join("; "))),
+        "ask_first": (!loved.is_empty()).then(|| format!("they rated these high: {}. Ask whether they are sure before they tap Apply", loved.join("; "))),
         "next": "a changed pack is proven by its pre-flight (propose_verify); say so, and never call the change a fix before a player has joined",
     });
     Ok(Outcome { for_model: for_model.to_string(), card: Some(card) })
@@ -614,6 +693,15 @@ mod tests {
         for flow in ["propose_bundle_change", "propose_new_pack", "propose_verify", "propose_server", "drive_ui", "list_servers", "server_upgrade_plan", "propose_server_action", "propose_preview", "propose_move", "propose_end_preview", "get_dependencies", "inspect_players", "propose_reset_player_stats", "propose_command", "read_server_log", "inspect_world", "search_server_files", "read_server_file", "query_console", "test_block_drop", "get_mod_page", "search_pack_mods", "pack_history", "measure_performance", "propose_config_change", "web_search", "read_code", "search_code", "list_code"] {
             assert!(names.iter().any(|name| name == flow), "{flow}");
         }
+    }
+
+    #[test]
+    fn a_mod_is_named_by_its_title_or_slug_never_by_a_vague_word() {
+        assert!(named_in("remove vinery pls", "[Let's Do] Vinery", "lets-do-vinery"));
+        assert!(named_in("get rid of Farmer's Delight", "[Deprecated] Farmer's Delight [Fabric]", "farmers-delight-fabric"));
+        assert!(named_in("kill environmentz", "EnvironmentZ", "environmentz"));
+        assert!(!named_in("get rid of temprature mod", "EnvironmentZ", "environmentz"));
+        assert!(!named_in("remove the furniture stuff", "Handcrafted", "handcrafted"));
     }
 
     #[test]

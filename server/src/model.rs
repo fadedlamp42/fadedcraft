@@ -164,6 +164,7 @@ pub struct RevisionSummary {
     pub loader: Loader,
     pub mod_count: usize,
     pub verification: Option<Verification>,
+    pub theme: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -174,6 +175,9 @@ pub struct Revision {
     pub created_at: String,
     pub lockfile: Lockfile,
     pub verification: Option<Verification>,
+    /// what the pack is for, in the player's words; part of the revision, so changing it makes one
+    #[serde(default)]
+    pub theme: Option<String>,
 }
 
 impl Revision {
@@ -186,6 +190,7 @@ impl Revision {
             loader: self.lockfile.loader,
             mod_count: self.lockfile.mods.len(),
             verification: self.verification.clone(),
+            theme: self.theme.clone(),
         }
     }
 }

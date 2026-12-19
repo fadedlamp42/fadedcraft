@@ -57,6 +57,7 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("packs", "hint_memory", "TEXT"),
     ("packs", "hint_java_tag", "TEXT"),
     ("fade_messages", "images", "TEXT"),
+    ("revisions", "theme", "TEXT"),
 ];
 
 const ADDED_TABLES: &str = "
@@ -86,6 +87,11 @@ fn migrate(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(crate::fade_threads::TABLES)?;
     connection.execute_batch(crate::fade_apply::TABLES)?;
     connection.execute_batch(crate::config_pending::TABLES)?;
+    connection.execute_batch(crate::taste::TABLES)?;
+    crate::taste::seed(connection)?;
+    connection.execute_batch(crate::mod_reports::TABLES)?;
+    connection.execute_batch(crate::mod_fit::TABLES)?;
+    connection.execute_batch(crate::used_together::TABLES)?;
     for (table, column, definition) in ADDED_COLUMNS {
         let present: bool = connection
             .prepare(&format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1"))?
@@ -193,8 +199,13 @@ impl Database {
         Ok(self.list_packs()?.into_iter().find(|pack| pack.id == id))
     }
 
-    /// appends the next revision number and returns it
+    /// appends the next revision number and returns it; the pack's theme carries forward like its overrides
     pub fn append_revision(&self, pack_id: &str, message: &str, lockfile: &Lockfile) -> rusqlite::Result<i64> {
+        self.append_revision_with_theme(pack_id, message, lockfile, None)
+    }
+
+    /// a revision with a new theme (`Some`), or the previous revision's theme carried forward (`None`)
+    pub fn append_revision_with_theme(&self, pack_id: &str, message: &str, lockfile: &Lockfile, theme: Option<&str>) -> rusqlite::Result<i64> {
         let lockfile_json = serde_json::to_string(lockfile).expect("lockfile serializes");
         self.with(|c| {
             let next: i64 = c.query_row(
@@ -202,9 +213,14 @@ impl Database {
                 params![pack_id],
                 |row| row.get(0),
             )?;
+            let carried: Option<String> = c
+                .query_row("SELECT theme FROM revisions WHERE pack_id = ?1 ORDER BY number DESC LIMIT 1", params![pack_id], |row| row.get(0))
+                .optional()?
+                .flatten();
+            let theme = theme.map(String::from).or(carried).filter(|theme| !theme.trim().is_empty());
             c.execute(
-                "INSERT INTO revisions (pack_id, number, message, created_at, lockfile) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![pack_id, next, message, now(), lockfile_json],
+                "INSERT INTO revisions (pack_id, number, message, created_at, lockfile, theme) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![pack_id, next, message, now(), lockfile_json, theme],
             )?;
             Ok(next)
         })
@@ -213,7 +229,7 @@ impl Database {
     pub fn revisions(&self, pack_id: &str) -> rusqlite::Result<Vec<Revision>> {
         self.with(|c| {
             let mut statement = c.prepare(
-                "SELECT pack_id, number, message, created_at, lockfile, verification
+                "SELECT pack_id, number, message, created_at, lockfile, verification, theme
                  FROM revisions WHERE pack_id = ?1 ORDER BY number DESC",
             )?;
             let rows = statement.query_map(params![pack_id], revision_from_row)?.collect();
@@ -224,7 +240,7 @@ impl Database {
     pub fn revision(&self, pack_id: &str, number: i64) -> rusqlite::Result<Option<Revision>> {
         self.with(|c| {
             c.query_row(
-                "SELECT pack_id, number, message, created_at, lockfile, verification
+                "SELECT pack_id, number, message, created_at, lockfile, verification, theme
                  FROM revisions WHERE pack_id = ?1 AND number = ?2",
                 params![pack_id, number],
                 revision_from_row,
@@ -262,6 +278,7 @@ fn revision_from_row(row: &rusqlite::Row) -> rusqlite::Result<Revision> {
             .map(|json| serde_json::from_str(&json))
             .transpose()
             .map_err(json_error)?,
+        theme: row.get(6)?,
     })
 }
 
@@ -298,6 +315,17 @@ mod tests {
         database.append_revision("p", "first", &lockfile("1.20.1")).unwrap();
         database.delete_pack("p").unwrap();
         assert!(database.revisions("p").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_theme_belongs_to_a_revision_and_carries_forward() {
+        let database = Database::in_memory();
+        database.create_pack("p", "Aged", "").unwrap();
+        database.append_revision("p", "import", &lockfile("1.20.1")).unwrap();
+        database.append_revision_with_theme("p", "Theme: cozy adventure", &lockfile("1.20.1"), Some("cozy adventure")).unwrap();
+        database.append_revision("p", "add a mod", &lockfile("1.20.1")).unwrap();
+        let themes: Vec<Option<String>> = database.revisions("p").unwrap().into_iter().rev().map(|revision| revision.theme).collect();
+        assert_eq!(themes, vec![None, Some("cozy adventure".to_string()), Some("cozy adventure".to_string())]);
     }
 
     #[test]

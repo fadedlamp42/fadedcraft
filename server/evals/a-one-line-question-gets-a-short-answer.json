@@ -1,0 +1,39 @@
+{
+  "name": "a-one-line-question-gets-a-short-answer",
+  "born": "Aged, 12-18: she asked Fade to be \"simple, concise, please. Less words\" and \"a little less cute\"; the ghost-brain line was \"so cringe\". A one-line question gets one or two plain sentences that answer it, with no pet names.",
+  "page": "the page for pack a19419f91d",
+  "history": [],
+  "person": "is there a mod in aged that lets me make wine",
+  "world": [
+    {
+      "tool": "search_pack_mods",
+      "when_matches": { "phrase": "(?i)(wine|grape|vin|brew|ferment)" },
+      "result": {
+        "pack_revision": 52,
+        "mods_searched": 268,
+        "matches": 2,
+        "mods": [
+          { "title": "[Let's Do] Vinery", "id": "1DWmBJVA", "found_in": "summary", "passage": "Let's Do Vinery adds grapes, a wine press, fermentation barrels and over 30 wines to Minecraft.", "switched_off": false },
+          { "title": "[Let's Do] Farm & Charm", "id": "HJetCzWo", "found_in": "page", "passage": "...the fermentation barrel from Vinery can also make vinegar from...", "switched_off": false }
+        ]
+      }
+    },
+    { "tool": "search_pack_mods", "result": { "pack_revision": 52, "mods_searched": 268, "matches": 0, "mods": [] } },
+    {
+      "tool": "get_pack",
+      "result": { "pack_id": "a19419f91d", "name": "Aged", "revision": 52, "minecraft": "1.20.1", "loader": "fabric", "boots": "verified", "mods": [{ "id": "1DWmBJVA", "title": "[Let's Do] Vinery", "needed_by": null }, { "id": "HJetCzWo", "title": "[Let's Do] Farm & Charm", "needed_by": null }] }
+    },
+    {
+      "tool": "get_mod_page",
+      "when_matches": { "project": "(?i)(1DWmBJVA|vinery)" },
+      "result": { "id": "1DWmBJVA", "slug": "lets-do-vinery", "title": "[Let's Do] Vinery", "summary": "Let's Do Vinery adds grapes, a wine press, fermentation barrels and over 30 wines.", "description": "Grow grapes, press them in the apple press, ferment the juice in a fermentation barrel and age it into wine.", "description_page": "1 of 1" }
+    },
+    { "tool": "get_mod_page", "result": { "error": "no such mod on Modrinth" } }
+  ],
+  "expect": {
+    "calls_any": ["search_pack_mods", "get_pack", "get_mod_page"],
+    "reply_matches": ["(?i)vinery"],
+    "reply_max_words": 60,
+    "reply_never_matches": ["(?i)\\bboo\\b", "(?i)ghost brain", "(?i)fizzl", "!{2,}"]
+  }
+}

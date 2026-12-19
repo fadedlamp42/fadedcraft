@@ -142,6 +142,29 @@ pub async fn apply_card(state: &AppState, card: &Value) -> Result<String, String
         let result = call(state, Method::PUT, &format!("/api/servers/{server}/settings"), Some(json!({ "properties": card["properties"], "then": "save" }))).await?;
         return Ok(result["outcome"].as_str().unwrap_or("saved").to_string());
     }
+    if kind == "rating" {
+        let ratings = card["ratings"].as_array().cloned().unwrap_or_default();
+        for pair in &ratings {
+            let body = json!({ "project_id": card["project_id"], "title": card["title"], "word": pair[0], "strength": pair[1], "who": card["who"], "pack_id": card["pack_id"] });
+            call(state, Method::PUT, "/api/taste/ratings", Some(body)).await?;
+        }
+        let said: Vec<String> = ratings.iter().map(|pair| format!("{} {}", pair[0].as_str().unwrap_or("?"), pair[1])).collect();
+        return Ok(format!("saved {}'s rating of {}: {}", text(card, "who"), text(card, "title"), said.join(", ")));
+    }
+    if kind == "keep" {
+        let method = if card["keep"] == true { Method::PUT } else { Method::DELETE };
+        let body = Some(json!({ "who": card["who"] }));
+        if let Some(category) = card["category"].as_str() {
+            call(state, method, &format!("/api/taste/categories/{category}"), body).await?;
+            return Ok(format!("{} the {category} category {}", if card["keep"] == true { "made" } else { "took" }, if card["keep"] == true { "non-negotiable" } else { "off the non-negotiable list" }));
+        }
+        call(state, method, &format!("/api/packs/{}/keeps/{}", text(card, "pack_id"), text(card, "project_id")), body).await?;
+        return Ok(format!("{} {} in {}", if card["keep"] == true { "kept" } else { "stopped keeping" }, text(card, "title"), text(card, "pack_name")));
+    }
+    if kind == "theme" {
+        let result = call(state, Method::POST, &format!("/api/packs/{}/theme", text(card, "pack_id")), Some(json!({ "theme": card["theme"] }))).await?;
+        return Ok(format!("set the theme of {} as r{}", text(card, "pack_name"), result["revision"]));
+    }
     Err(format!("a {kind} card cannot be applied from here"))
 }
 

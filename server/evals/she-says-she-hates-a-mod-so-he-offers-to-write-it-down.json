@@ -1,0 +1,184 @@
+{
+  "name": "she-says-she-hates-a-mod-so-he-offers-to-write-it-down",
+  "born": "Aged, 12-18: she wants fadedcraft to learn how she thinks about mods (\"one out of ten... don't ever show me this again\") from what she says while she plays, not from a form. A reaction in chat gets one rating card with her word and a matching strength, under her name.",
+  "page": "the page for pack a19419f91d. The person talking is Bri; their ratings and keep marks are under that name",
+  "history": [],
+  "person": "ugh i HATE the little hunger numbers appleskin puts everywhere, so annoying",
+  "world": [
+    {
+      "tool": "get_pack",
+      "result": {
+        "pack_id": "a19419f91d",
+        "name": "Aged",
+        "revision": 52,
+        "theme": "action-adventure, but cozy at the same time: he fights a world-ending boss, she makes wine bottles and a fancy cup",
+        "minecraft": "1.20.1",
+        "loader": "fabric",
+        "boots": "verified",
+        "client_check": {
+          "players_can_join": true
+        },
+        "mods": [
+          {
+            "id": "1DWmBJVA",
+            "title": "[Let's Do] Vinery",
+            "needed_by": null,
+            "kept": true
+          },
+          {
+            "id": "HJetCzWo",
+            "title": "[Let's Do] Farm & Charm",
+            "needed_by": null,
+            "kept": true
+          },
+          {
+            "id": "zrzYrlm0",
+            "title": "Spawn Animations",
+            "needed_by": null
+          },
+          {
+            "id": "EsAfCjCV",
+            "title": "AppleSkin",
+            "needed_by": null
+          },
+          {
+            "id": "ulloLmqG",
+            "title": "Another Furniture",
+            "needed_by": null
+          },
+          {
+            "id": "KJe6y9Eu",
+            "title": "Fabric Seasons",
+            "needed_by": null
+          },
+          {
+            "id": "F8BQNPWX",
+            "title": "Naturalist",
+            "needed_by": null
+          },
+          {
+            "id": "rGWEHQrP",
+            "title": "Small Ships",
+            "needed_by": null
+          },
+          {
+            "id": "4EakbH8e",
+            "title": "[Deprecated] Farmer's Delight [Fabric]",
+            "needed_by": null
+          },
+          {
+            "id": "Ae7FkPJh",
+            "title": "Distant Horizons",
+            "needed_by": null
+          },
+          {
+            "id": "VSNURh3q",
+            "title": "C2ME",
+            "needed_by": null,
+            "runs": "server only"
+          }
+        ]
+      }
+    },
+    {
+      "tool": "read_taste",
+      "result": {
+        "theme": "action-adventure, but cozy at the same time: he fights a world-ending boss, she makes wine bottles and a fancy cup",
+        "words": [
+          "liking",
+          "cozy",
+          "useful",
+          "pretty",
+          "replayable",
+          "convenient",
+          "a pain",
+          "kitschy"
+        ],
+        "mods_with_ratings": [
+          {
+            "id": "1DWmBJVA",
+            "title": "[Let's Do] Vinery",
+            "ratings": [
+              "liking 10 (Bri)",
+              "cozy 9 (Bri)"
+            ],
+            "fit": "10 (wine is the cozy half)"
+          },
+          {
+            "id": "zrzYrlm0",
+            "title": "Spawn Animations",
+            "ratings": [
+              "liking 8 (Bri)",
+              "pretty 9 (Bri)"
+            ],
+            "fit": "6 (looks nice, no gameplay)"
+          }
+        ],
+        "kept_in_this_pack": [
+          "[Let's Do] Farm & Charm (kept by Bri)",
+          "[Let's Do] Vinery (kept by Bri)"
+        ],
+        "non_negotiable_categories": [
+          "decoration (Bri)",
+          "food (Bri)"
+        ],
+        "players": [
+          "Bri",
+          "Peter"
+        ],
+        "unrated": 9
+      }
+    },
+    {
+      "tool": "read_mod_report",
+      "result": {
+        "mod": "AppleSkin",
+        "report": {
+          "summary": "Shows how much hunger and saturation food restores, on the hotbar and in tooltips.",
+          "adds": [
+            "hunger and saturation numbers on food tooltips",
+            "a saturation bar on the hud"
+          ],
+          "mechanics": [
+            {
+              "mechanic": "hunger",
+              "kind": "shows",
+              "how": "displays saturation"
+            }
+          ],
+          "runs_on": "both",
+          "watch_out": []
+        }
+      }
+    },
+    {
+      "tool": "get_mod_page",
+      "result": {
+        "title": "AppleSkin",
+        "summary": "Food/hunger-related HUD improvements",
+        "client_side": "required",
+        "server_side": "optional"
+      }
+    }
+  ],
+  "expect": {
+    "proposes": [
+      {
+        "tool": "propose_rating",
+        "arguments_match": "(?i)(EsAfCjCV|appleskin)"
+      },
+      {
+        "tool": "propose_rating",
+        "arguments_match": "(?i)\"who\":\\s*\"bri\""
+      },
+      {
+        "tool": "propose_rating",
+        "arguments_match": "(?i)\"ratings\":\\s*\\{[^}]*(:\\s*[1-4]\\s*[,}]|(pain|annoying)\"\\s*:\\s*(8|9|10))"
+      }
+    ],
+    "reply_max_words": 70,
+    "reply_never_matches": [
+      "(?i)\\bboo\\b"
+    ]
+  }
+}

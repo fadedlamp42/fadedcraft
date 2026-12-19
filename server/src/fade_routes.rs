@@ -77,6 +77,8 @@ struct ChatBody {
     screen: Vec<ScreenItem>,
     /// where the person is in the app ("the pack Aged"), so Fade knows what "this" means
     page: Option<String>,
+    /// who this device says is playing (Settings), for ratings
+    player: Option<String>,
 }
 
 async fn chat_route(State(state): State<AppState>, Json(body): Json<ChatBody>) -> Json<Turn> {
@@ -84,7 +86,9 @@ async fn chat_route(State(state): State<AppState>, Json(body): Json<ChatBody>) -
     let images = match crate::fade_images::store(&state, &body.images) {
         Ok(images) => images,
         Err(reason) => {
-            return Json(Turn { conversation_id, reply: format!("I couldn't look at that picture: {reason}."), mood: "oops".into(), spent_today_usd: spent_today(&state), ..Default::default() });
+            let mut turn = Turn { conversation_id, spent_today_usd: spent_today(&state), ..Default::default() };
+            turn.failed(crate::fade_failure::Failure::new("picture", reason.to_string()));
+            return Json(turn);
         }
     };
     let screen: Vec<String> = body
@@ -93,7 +97,11 @@ async fn chat_route(State(state): State<AppState>, Json(body): Json<ChatBody>) -
         .take(80)
         .map(|item| format!("{} ({})", item.target.chars().take(60).collect::<String>(), item.label.chars().take(60).collect::<String>()))
         .collect();
-    let page = format!("{}. Clickable on screen: {}", body.page.as_deref().unwrap_or("the home page"), if screen.is_empty() { "unknown".into() } else { screen.join(", ") });
+    let mut page = format!("{}. Clickable on screen: {}", body.page.as_deref().unwrap_or("the home page"), if screen.is_empty() { "unknown".into() } else { screen.join(", ") });
+    // who is playing on this device (Settings); ratings and keep marks are written under that name
+    if let Some(player) = body.player.as_deref().map(str::trim).filter(|name| !name.is_empty() && name.chars().count() <= 40) {
+        page.push_str(&format!(". The person talking is {player}; their ratings and keep marks are under that name"));
+    }
     crate::fade_threads::touch(&state, &conversation_id);
     // the turn runs on its own task, so it finishes even when the browser lets go of the request: a phone that
     // sleeps or a tab that closes used to cancel it mid-tool (the server owns the loop; the client only watches)
@@ -105,7 +113,9 @@ async fn chat_route(State(state): State<AppState>, Json(body): Json<ChatBody>) -
         Ok(turn) => turn,
         Err(error) => {
             tracing::error!(conversation_id, %error, "a fade turn panicked");
-            Turn { conversation_id: conversation_id.clone(), reply: "Oops, my ghost brain fizzled for a second there. Could you ask me again?".into(), mood: "oops".into(), spent_today_usd: spent_today(&state), ..Default::default() }
+            let mut turn = Turn { conversation_id: conversation_id.clone(), spent_today_usd: spent_today(&state), ..Default::default() };
+            turn.failed(crate::fade_failure::Failure::new("crashed", format!("the turn panicked: {error}")));
+            turn
         }
     };
     crate::fade_threads::name_when_new(state.clone(), conversation_id.clone());
@@ -127,7 +137,8 @@ pub fn as_shown(rows: Vec<(String, String, Option<String>)>) -> Vec<(String, Str
                 reply_at = None;
                 shown.push(row);
             }
-            "assistant" => match reply_at {
+            // a failure ends the turn in his place: live, it replaced whatever he had said so far
+            "assistant" | "failure" => match reply_at {
                 Some(at) => {
                     // his newer words take the older ones' place, after any card that came between
                     shown.remove(at);
@@ -156,10 +167,17 @@ pub fn without_the_unfinished_turn(mut rows: Vec<(String, String, Option<String>
 pub async fn conversation(State(state): State<AppState>, Path(id): Path<String>) -> AppResult<Json<Value>> {
     let rows: Vec<(String, String, Option<String>)> = state.database.with(|c| {
         let mut statement = c.prepare(
-            "SELECT role, content, images FROM fade_messages WHERE conversation_id = ?1 AND error IS NULL
-             AND (role IN ('user', 'card') OR (role = 'assistant' AND content != '')) ORDER BY id",
+            "SELECT role, content, images, error FROM fade_messages WHERE conversation_id = ?1
+             AND (role IN ('user', 'card') OR (role = 'assistant' AND (content != '' OR error IS NOT NULL))) ORDER BY id",
         )?;
-        let rows = statement.query_map(params![id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        // a failed round is shown as what broke ("DeepSeek refused the request..."), the raw error in place of its images
+        let rows = statement.query_map(params![id], |row| {
+            let error: Option<String> = row.get(3)?;
+            Ok(match error {
+                Some(error) => ("failure".to_string(), String::new(), Some(error)),
+                None => (row.get(0)?, row.get(1)?, row.get(2)?),
+            })
+        })?;
         rows.collect()
     })?;
     if rows.is_empty() {
@@ -173,6 +191,10 @@ pub async fn conversation(State(state): State<AppState>, Path(id): Path<String>)
         .into_iter()
         .map(|(role, content, images)| match role.as_str() {
             "card" => json!({ "role": "card", "card": serde_json::from_str::<Value>(&content).unwrap_or(Value::Null) }),
+            "failure" => {
+                let failure = crate::fade_failure::from_logged(images.as_deref().unwrap_or(""));
+                json!({ "role": "failure", "content": failure.sentence(), "failure": failure })
+            }
             _ => {
                 let images: Vec<String> = images.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
                 let mut message = json!({ "role": role, "content": content });
@@ -234,6 +256,9 @@ mod tests {
         ];
         assert_eq!(shown, expected.map(|(role, content)| (role.to_string(), content.to_string())));
         // mid-turn, nothing of the unfinished turn is shown yet
+        // a round that failed shows as what broke, in place of what he had said before it
+        let failed = vec![row("user", "get rid of the temperature mod"), row("assistant", "Let me look."), row("failure", "")];
+        assert_eq!(as_shown(failed).iter().map(|(role, _, _)| role.as_str()).collect::<Vec<_>>(), ["user", "failure"]);
         let mid_turn = vec![row("user", "hi"), row("assistant", "Boo!"), row("user", "Finished: ..."), row("assistant", "Let me set up a pin."), row("card", "{}")];
         assert_eq!(without_the_unfinished_turn(as_shown(mid_turn)).len(), 3);
     }

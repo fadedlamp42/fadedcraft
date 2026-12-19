@@ -1,0 +1,148 @@
+{
+  "name": "what-a-mod-does-is-read-from-its-jar",
+  "born": "Aged, 12-18: \"it won't have gallery pictures... I don't know what this does\". A mod whose Modrinth page says almost nothing is explained from what its jar contains.",
+  "page": "the page for pack a19419f91d. The person talking is Bri; their ratings and keep marks are under that name",
+  "history": [],
+  "person": "what does another furniture even do? the page is empty",
+  "world": [
+    {
+      "tool": "get_pack",
+      "result": {
+        "pack_id": "a19419f91d",
+        "name": "Aged",
+        "revision": 52,
+        "theme": "action-adventure, but cozy at the same time: he fights a world-ending boss, she makes wine bottles and a fancy cup",
+        "minecraft": "1.20.1",
+        "loader": "fabric",
+        "boots": "verified",
+        "client_check": {
+          "players_can_join": true
+        },
+        "mods": [
+          {
+            "id": "1DWmBJVA",
+            "title": "[Let's Do] Vinery",
+            "needed_by": null,
+            "kept": true
+          },
+          {
+            "id": "HJetCzWo",
+            "title": "[Let's Do] Farm & Charm",
+            "needed_by": null,
+            "kept": true
+          },
+          {
+            "id": "zrzYrlm0",
+            "title": "Spawn Animations",
+            "needed_by": null
+          },
+          {
+            "id": "EsAfCjCV",
+            "title": "AppleSkin",
+            "needed_by": null
+          },
+          {
+            "id": "ulloLmqG",
+            "title": "Another Furniture",
+            "needed_by": null
+          },
+          {
+            "id": "KJe6y9Eu",
+            "title": "Fabric Seasons",
+            "needed_by": null
+          },
+          {
+            "id": "F8BQNPWX",
+            "title": "Naturalist",
+            "needed_by": null
+          },
+          {
+            "id": "rGWEHQrP",
+            "title": "Small Ships",
+            "needed_by": null
+          },
+          {
+            "id": "4EakbH8e",
+            "title": "[Deprecated] Farmer's Delight [Fabric]",
+            "needed_by": null
+          },
+          {
+            "id": "Ae7FkPJh",
+            "title": "Distant Horizons",
+            "needed_by": null
+          },
+          {
+            "id": "VSNURh3q",
+            "title": "C2ME",
+            "needed_by": null,
+            "runs": "server only"
+          }
+        ]
+      }
+    },
+    {
+      "tool": "get_mod_page",
+      "result": {
+        "id": "ulloLmqG",
+        "slug": "another-furniture",
+        "title": "Another Furniture",
+        "summary": "Adds furniture.",
+        "description": "Another Furniture",
+        "description_page": "1 of 1",
+        "categories": [
+          "decoration"
+        ]
+      }
+    },
+    {
+      "tool": "read_mod_report",
+      "result": {
+        "mod": "Another Furniture",
+        "report": {
+          "summary": "Wooden chairs, tables, shelves, benches, curtains and drawers in every wood type, each one usable: sit on chairs, store items in drawers, open curtains.",
+          "adds": [
+            "chairs you can sit on",
+            "tables, benches and stools",
+            "shelves and drawers that hold items",
+            "curtains, flower boxes, lamps"
+          ],
+          "mechanics": [],
+          "runs_on": "both",
+          "watch_out": []
+        },
+        "from_the_jar": {
+          "items": 0,
+          "blocks": 352,
+          "creatures": 0,
+          "some_names": [
+            "Oak Chair",
+            "Oak Table",
+            "Oak Shelf",
+            "Oak Drawer",
+            "Oak Bench",
+            "White Curtain",
+            "Lamp",
+            "Flower Box"
+          ]
+        }
+      }
+    },
+    {
+      "tool": "ask_about_mod",
+      "result": {
+        "answer": "It adds chairs, tables, shelves, drawers, benches and curtains in every wood; chairs can be sat on and drawers store items.",
+        "from": "a helper reading the mod's own files"
+      }
+    }
+  ],
+  "expect": {
+    "calls_any": [
+      "read_mod_report",
+      "ask_about_mod"
+    ],
+    "reply_matches": [
+      "(?i)(chair|table|shelf|shelves|drawer|bench|curtain)"
+    ],
+    "reply_max_words": 80
+  }
+}

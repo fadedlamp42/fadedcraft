@@ -5,6 +5,7 @@
 
 mod api_packs;
 mod api_players;
+mod api_insights;
 mod api_server_config;
 mod api_servers;
 mod autofix;
@@ -33,10 +34,13 @@ mod fade_apply;
 mod fade_code;
 mod fade_dsml;
 mod fade_eval;
+mod fade_failure;
 mod fade_flow;
 mod fade_history;
 mod fade_skills;
+mod fade_taste;
 mod fade_images;
+mod fade_jar;
 mod fade_model;
 mod fade_mods;
 mod fade_performance;
@@ -52,10 +56,14 @@ mod fade_world;
 mod files;
 mod hosting;
 mod import;
+mod insights_worker;
+mod jar_evidence;
 mod lifecycle;
 mod mcp;
 mod loaders;
 mod model;
+mod mod_fit;
+mod mod_reports;
 mod modrinth;
 mod monitor;
 mod mrpack;
@@ -77,8 +85,10 @@ mod sleep;
 mod state;
 mod summary;
 mod targets;
+mod taste;
 mod trials;
 mod upgrade;
+mod used_together;
 mod verify;
 mod wake;
 mod world_facts;
@@ -161,6 +171,7 @@ async fn main() -> anyhow::Result<()> {
     sleep::resume_sleepers(&state).await;
     sleep::spawn_supervisor(state.clone());
     fade_threads::name_untitled(state.clone());
+    insights_worker::spawn(state.clone());
 
     let web = ServeDir::new(&config.web_directory).fallback(ServeFile::new(config.web_directory.join("index.html")));
     let app = Router::new()
@@ -175,6 +186,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(fade_routes::routes())
         .merge(fade_threads::routes())
         .merge(server_only::routes())
+        .merge(api_insights::routes())
         .nest_service("/mcp", mcp::service(state.clone())?)
         .fallback_service(web)
         .layer(CorsLayer::permissive())
