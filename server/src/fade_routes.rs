@@ -95,7 +95,19 @@ async fn chat_route(State(state): State<AppState>, Json(body): Json<ChatBody>) -
         .collect();
     let page = format!("{}. Clickable on screen: {}", body.page.as_deref().unwrap_or("the home page"), if screen.is_empty() { "unknown".into() } else { screen.join(", ") });
     crate::fade_threads::touch(&state, &conversation_id);
-    let turn = crate::fade::chat(&state, &conversation_id, &body.message, &images, Some(&page)).await;
+    // the turn runs on its own task, so it finishes even when the browser lets go of the request: a phone that
+    // sleeps or a tab that closes used to cancel it mid-tool (the server owns the loop; the client only watches)
+    let turn = {
+        let (state, conversation_id, message) = (state.clone(), conversation_id.clone(), body.message.clone());
+        tokio::spawn(async move { crate::fade::chat(&state, &conversation_id, &message, &images, Some(&page)).await })
+    };
+    let turn = match turn.await {
+        Ok(turn) => turn,
+        Err(error) => {
+            tracing::error!(conversation_id, %error, "a fade turn panicked");
+            Turn { conversation_id: conversation_id.clone(), reply: "Oops, my ghost brain fizzled for a second there. Could you ask me again?".into(), mood: "oops".into(), spent_today_usd: spent_today(&state), ..Default::default() }
+        }
+    };
     crate::fade_threads::name_when_new(state.clone(), conversation_id.clone());
     Json(turn)
 }

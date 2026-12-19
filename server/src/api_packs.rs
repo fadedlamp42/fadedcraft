@@ -223,6 +223,13 @@ pub(crate) async fn proposal_for(state: &AppState, id: &str, edit: &Edit) -> App
         ),
         None => None,
     };
+    if restore.is_none() {
+        let lockfile = &latest.lockfile;
+        let ids: Vec<String> = lockfile.mods.iter().map(|entry| entry.project_id.clone()).chain(edit.add.iter().cloned()).collect();
+        let game_version = edit.game_version.clone().unwrap_or_else(|| lockfile.game_version.clone());
+        let loader = edit.loader.unwrap_or(lockfile.loader);
+        state.modrinth.warm(&ids, &game_version, loader.modrinth_name()).await;
+    }
     let edit = crate::dependencies::expand_removals(state, &latest.lockfile, edit).await?;
     propose(&state.modrinth, &state.http, Some(&latest.lockfile), &edit, restore).await
 }

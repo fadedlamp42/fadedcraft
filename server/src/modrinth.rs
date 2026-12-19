@@ -238,6 +238,26 @@ impl Modrinth {
         self.get(&format!("/project/{}/version?{}", encode(project), encode_query(&parameters))).await
     }
 
+    /// fetch every pack mod's project and its builds for a target, several at a time, so the resolver that
+    /// follows (one mod after another) reads them from the cache. a cold resolve of Aged's 270 mods made 540
+    /// requests in a row and took 76 s (12-16): long enough for a phone to give up on Fade's turn
+    pub async fn warm(&self, project_ids: &[String], game_version: &str, loader: &str) {
+        use futures_util::{stream, StreamExt};
+        const AT_ONCE: usize = 12;
+        // owned copies: a stream of futures borrowing from here is not Send across every caller's await
+        let fetches: Vec<_> = project_ids
+            .iter()
+            .map(|id| {
+                let (modrinth, id, game_version, loader) = (self.clone(), id.clone(), game_version.to_string(), loader.to_string());
+                async move {
+                    let _ = modrinth.project(&id).await;
+                    let _ = modrinth.compatible_versions(&id, &game_version, &loader).await;
+                }
+            })
+            .collect();
+        stream::iter(fetches).buffer_unordered(AT_ONCE).collect::<Vec<()>>().await;
+    }
+
     pub async fn all_versions(&self, project: &str) -> AppResult<Vec<Version>> {
         self.get(&format!("/project/{}/version", encode(project))).await
     }

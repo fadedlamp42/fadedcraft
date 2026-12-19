@@ -402,10 +402,20 @@ async fn propose_pack_change(state: &AppState, args: PackChangeArgs) -> Result<O
         return Err(refused(format!("at most {MAX_MODS_PER_PROPOSAL} mods per proposal; split it up")));
     }
     let revision = state.database.latest_revision(&args.pack_id).ok().flatten().ok_or_else(|| refused(format!("no pack {}; call list_packs", args.pack_id)))?;
-    let in_pack: Vec<&str> = revision.lockfile.mods.iter().map(|chosen| chosen.project_id.as_str()).collect();
-    if let Some(stranger) = args.remove.iter().chain(args.placements.keys()).find(|id| !in_pack.contains(&id.as_str())) {
-        return Err(refused(format!("{stranger} is not in this pack; use the ids from get_pack")));
-    }
+    // a mod in the pack may be named by its title or slug as well as its id ("environmentz"), like pin and get_mod_page
+    let in_pack = |named: &String| -> Result<String, Outcome> {
+        revision
+            .lockfile
+            .mods
+            .iter()
+            .find(|entry| &entry.project_id == named)
+            .or_else(|| crate::diagnose::find_mod(Some(&revision.lockfile), named))
+            .map(|entry| entry.project_id.clone())
+            .ok_or_else(|| refused(format!("{named} is not in this pack; use the ids from get_pack")))
+    };
+    let mut args = args;
+    args.remove = args.remove.iter().map(in_pack).collect::<Result<Vec<_>, _>>()?;
+    args.placements = args.placements.iter().map(|(named, placement)| in_pack(named).map(|id| (id, *placement))).collect::<Result<_, _>>()?;
     if let Some(number) = args.restore_revision.filter(|number| state.database.revision(&args.pack_id, *number).ok().flatten().is_none()) {
         return Err(refused(format!("there is no r{number}; pack_history lists the revisions")));
     }

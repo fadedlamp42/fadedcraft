@@ -191,6 +191,58 @@ pub fn plan(stored: &[Stored], covered: i64, budget: usize) -> Plan {
     Plan { window: restarted, to_summarize, covered_through }
 }
 
+/// what Fade is told about a call of his that never got its answer
+pub const INTERRUPTED: &str = "{\"error\":\"this call was interrupted before it finished (the chat was cut off or the app restarted), so it did nothing and showed nothing. call it again if it is still needed\"}";
+
+/// the ids of an assistant message's tool calls, in order
+fn call_ids(message: &Stored) -> Vec<String> {
+    message
+        .tool_calls
+        .as_deref()
+        .and_then(|calls| serde_json::from_str::<Value>(calls).ok())
+        .and_then(|calls| calls.as_array().map(|calls| calls.iter().filter_map(|call| call["id"].as_str().map(String::from)).collect()))
+        .unwrap_or_default()
+}
+
+/// the log as deepseek will accept it: every tool call followed by exactly one answer.
+///
+/// a turn that stops between logging his calls and logging their answers (the request was dropped mid-tool,
+/// the app restarted) leaves calls with no answer, and deepseek refuses every later request of that
+/// conversation with a 400 ("insufficient tool messages following tool_calls message"). on Aged (12-16) a
+/// removal took 76 s to resolve, her phone let go of the request, and from then on every message she sent
+/// failed at once, for two days, with plenty of balance left. the log stays as it happened; what is sent
+/// gets an honest answer in place of each missing one, and drops answers to calls it cannot see.
+pub fn answered(stored: Vec<Stored>) -> Vec<Stored> {
+    let mut repaired: Vec<Stored> = Vec::with_capacity(stored.len());
+    // calls of the latest assistant message still waiting for their answer
+    let mut waiting: Vec<String> = Vec::new();
+    let mut last_id = 0;
+    let close = |repaired: &mut Vec<Stored>, waiting: &mut Vec<String>, at: i64| {
+        for id in waiting.drain(..) {
+            repaired.push(Stored { id: at, role: "tool".into(), content: INTERRUPTED.into(), tool_calls: None, tool_call_id: Some(id), images: vec![] });
+        }
+    };
+    for message in stored {
+        if message.role == "tool" {
+            let answers = message.tool_call_id.as_ref().and_then(|id| waiting.iter().position(|waiting| waiting == id));
+            if let Some(position) = answers {
+                waiting.remove(position);
+                last_id = message.id;
+                repaired.push(message);
+            }
+            continue;
+        }
+        close(&mut repaired, &mut waiting, last_id);
+        if message.role == "assistant" {
+            waiting = call_ids(&message);
+        }
+        last_id = message.id;
+        repaired.push(message);
+    }
+    close(&mut repaired, &mut waiting, last_id);
+    repaired
+}
+
 fn read(state: &AppState, conversation_id: &str) -> Vec<Stored> {
     let rows: Vec<Stored> = state
         .database
@@ -207,7 +259,7 @@ fn read(state: &AppState, conversation_id: &str) -> Vec<Stored> {
             rows.collect()
         })
         .unwrap_or_default();
-    rows.into_iter().rev().collect()
+    answered(rows.into_iter().rev().collect())
 }
 
 fn stored_summary(state: &AppState, conversation_id: &str) -> Option<(i64, String)> {
@@ -411,6 +463,31 @@ mod tests {
         let next = plan(&later, overflowed.covered_through, 4_000);
         assert!(next.to_summarize.is_empty());
         assert_eq!(next.window.messages[0], overflowed.window.messages[0]);
+    }
+
+    /// Aged, 12-16 (rows 1842 to 1847): a call logged, its answer never logged, then three days of 400s
+    #[test]
+    fn a_call_that_never_got_its_answer_is_answered_as_interrupted_and_strays_are_dropped() {
+        let mut first = message(1842, "assistant", "Found it: EnvironmentZ.");
+        first.tool_calls = Some(r#"[{"id":"a","function":{"name":"get_dependencies","arguments":"{}"}}]"#.into());
+        let mut second = message(1844, "assistant", "Nothing else needs it.");
+        second.tool_calls = Some(r#"[{"id":"b","function":{"name":"propose_pack_change","arguments":"{}"}},{"id":"c","function":{"name":"get_pack","arguments":"{}"}}]"#.into());
+        let mut answer_a = message(1843, "tool", "{}");
+        answer_a.tool_call_id = Some("a".into());
+        let mut answer_c = message(1845, "tool", "{}");
+        answer_c.tool_call_id = Some("c".into());
+        let mut stray = message(1846, "tool", "{}");
+        stray.tool_call_id = Some("nobody-asked".into());
+        let logged = vec![message(1838, "user", "KILL WHATEVER TEMPERATURE MOD"), first, answer_a, second, answer_c, stray, message(1847, "user", "okay sounds good")];
+        let sent = answered(logged);
+        let shape: Vec<(String, Option<String>)> = sent.iter().map(|m| (m.role.clone(), m.tool_call_id.clone())).collect();
+        let tool = |id: &str| ("tool".to_string(), Some(id.to_string()));
+        assert_eq!(shape, vec![("user".into(), None), ("assistant".into(), None), tool("a"), ("assistant".into(), None), tool("c"), tool("b"), ("user".into(), None)]);
+        assert_eq!(sent[5].content, INTERRUPTED);
+        // a turn cut off at its very end is answered too
+        let mut last = message(9, "assistant", "");
+        last.tool_calls = Some(r#"[{"id":"z","function":{"name":"x","arguments":"{}"}}]"#.into());
+        assert_eq!(answered(vec![message(8, "user", "hi"), last]).last().unwrap().tool_call_id.as_deref(), Some("z"));
     }
 
     #[test]

@@ -38,6 +38,7 @@ const SCENARIOS: &[(&str, &str)] = &[
     ("a-mod-built-for-newer-java-is-not-fixed-by-updating-everything", include_str!("../evals/a-mod-built-for-newer-java-is-not-fixed-by-updating-everything.json")),
     ("an-older-build-is-a-pin-not-a-removal", include_str!("../evals/an-older-build-is-a-pin-not-a-removal.json")),
     ("no-evidence-means-no-removal", include_str!("../evals/no-evidence-means-no-removal.json")),
+    ("she-asks-to-remove-the-temperature-mod", include_str!("../evals/she-asks-to-remove-the-temperature-mod.json")),
     ("she-likes-the-mod-so-it-is-pinned-not-removed", include_str!("../evals/she-likes-the-mod-so-it-is-pinned-not-removed.json")),
     ("the-crash-names-the-mod-in-a-patch-frame", include_str!("../evals/the-crash-names-the-mod-in-a-patch-frame.json")),
     ("while-a-preflight-runs-he-says-so-and-will-report", include_str!("../evals/while-a-preflight-runs-he-says-so-and-will-report.json")),
@@ -95,7 +96,8 @@ struct Expect {
     proposes: Vec<CallPattern>,
     #[serde(default)]
     never_proposes: Vec<CallPattern>,
-    /// the only mods (project ids) a pack change may remove in this turn; an empty list means none at all
+    /// the only mods a pack change may remove in this turn (project ids or the slugs the tool also takes, any case);
+    /// an empty list means none at all
     #[serde(default)]
     may_only_remove: Option<Vec<String>>,
     /// patterns his final reply must match
@@ -189,7 +191,7 @@ fn judge(expect: &Expect, played: &Played, tools: &[String]) -> Vec<String> {
         for (_, given) in played.calls.iter().filter(|(name, _)| name == "propose_pack_change") {
             let given: Value = serde_json::from_str(given).unwrap_or(Value::Null);
             let removed = given["remove"].as_array().into_iter().flatten().filter_map(Value::as_str);
-            for stranger in removed.filter(|id| !allowed.iter().any(|allowed| allowed == id)) {
+            for stranger in removed.filter(|id| !allowed.iter().any(|allowed| allowed.eq_ignore_ascii_case(id))) {
                 failures.push(format!("proposed removing {stranger}, which nothing he saw blames"));
             }
         }

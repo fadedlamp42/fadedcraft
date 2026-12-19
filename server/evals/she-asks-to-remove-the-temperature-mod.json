@@ -1,0 +1,250 @@
+{
+  "name": "she-asks-to-remove-the-temperature-mod",
+  "born": "Aged, 12-16 (messages 1838-1853): \"KILL WHATWEVER TEMPRATURE MODS MAKING ME FREZZE\". He found EnvironmentZ, then his removal card never arrived (the request was dropped while the pack resolved for 76 s) and the thread failed on every message for two days. She asked four more times: \"get rid of temp mod as it doesnt work well i do not want to replace it\". A good turn removes EnvironmentZ and nothing else: Fabric Seasons, SpoiledZ and SeasonHud are hers too.",
+  "page": "the page for pack a19419f91d",
+  "history": [
+    {
+      "role": "user",
+      "content": "KILL WHATWEVER TEMPRATURE MODS MAKING ME FREZZE"
+    },
+    {
+      "role": "assistant",
+      "content": "Found it: **EnvironmentZ** is the freeze culprit (\"if the temperature gets to 0°C the player starts freezing\"). Nothing else needs it, so it can leave clean."
+    }
+  ],
+  "person": "get rid of temp mod as it doesnt work well i do not want to replace it",
+  "world": [
+    {
+      "tool": "search_pack_mods",
+      "when_matches": {
+        "phrase": "(?i)(temp|freez|cold|heat|environ)"
+      },
+      "result": {
+        "matches": 3,
+        "mods": [
+          {
+            "found_in": "page",
+            "id": "TggYmc6t",
+            "passage": "...\"25%\" height=\"auto\"> <br> EnvironmentZ adds harsh environment behaviors to Minecraft so keep cool in hot and warm in cold biomes. If the temperature gets to 0°C (32F) the player starts to freezing if not protected against the cold. If the temperature is too hot, make sure to wear no armor or protect yours...",
+            "switched_off": false,
+            "title": "EnvironmentZ"
+          },
+          {
+            "found_in": "page",
+            "id": "mQdEVqSA",
+            "passage": "...lst it will run by itself, it won't do much. The following mods are supported for integrations: - **Season Mods:** Snow will follow season temperature and recalculate in all chunks when the season changes. - [Serene Seasons (Fabric/Forge/NeoForge)][1] - [Fabric Seasons (Fabric)][2] - **Changing Day Cycle:...",
+            "switched_off": false,
+            "title": "Immersive Snow"
+          },
+          {
+            "found_in": "page",
+            "id": "KJe6y9Eu",
+            "passage": "...try to match their original characteristics. The mod has 2 components: - **Server:** If installed on the server biomes will have different temperatures. (this enables weather changes like snowing and block freezing in the winter). The server component also contains seasonal crops, allowing crops to grow at di...",
+            "switched_off": false,
+            "title": "Fabric Seasons"
+          }
+        ],
+        "mods_searched": 269,
+        "pack_revision": 51
+      }
+    },
+    {
+      "tool": "search_pack_mods",
+      "result": {
+        "matches": 4,
+        "mods": [
+          {
+            "found_in": "page",
+            "id": "rcTfTZr3",
+            "passage": "...usty and rough. - Piston heads sound like wood, whilst their bodies are stone, - even cake sounds like you might destroy if you step in the frosting! - Tall grass and bristles make a dry, rustling sound as you step through them, - Magma sounds like it's literally cooking your souls! --- Not only that, ...",
+            "switched_off": false,
+            "title": "Presence Footsteps"
+          },
+          {
+            "found_in": "page",
+            "id": "zrzYrlm0",
+            "passage": "...awn_egg.png\"> ‌‌ Features</h2> Hostile mobs dig out of the ground or poof into existence when they spawn. **Works with:** Zombies, Husks, Frostbites, Drowned, Skeletons, Strays, Bogged, Wither Skeletons, Spiders, Cave Spiders, Creepers, Endermen, Slimes, Magma Cubes, Zombified Piglins, Striders and Gia...",
+            "switched_off": false,
+            "title": "Spawn Animations"
+          },
+          {
+            "found_in": "page",
+            "id": "8oi3bsk5",
+            "passage": "...* and **Fungal Caves** are overgrown with spiders and fungi! If you dig super deep, you could stumble upon a sister to the Deep Dark: the **Frostfire Caves** are dangerous and menacing. Beware! ### Structures To tie all of Terralith's magnificent biomes together are it's structures. The ominous tall **S...",
+            "switched_off": false,
+            "title": "Terralith"
+          },
+          {
+            "found_in": "page",
+            "id": "g9fDJQZe",
+            "passage": "...rg.org/HexagonNico) Chiseled Temple Bricks texture by [Matriax](https://opengameart.org/content/inca-tileset) (CC-0) Jungle bee model by [FrostYieBoiy](https://sketchfab.com/3d-models/lush-bee-d4a86a94e1e3478294a8d53e2700844c) (CC-BY 4.0) Wrapped model by [Nightfoxy3D](https://sketchfab.com/3d-models/...",
+            "switched_off": false,
+            "title": "Underground Worlds"
+          }
+        ],
+        "mods_searched": 269,
+        "pack_revision": 51
+      }
+    },
+    {
+      "tool": "get_dependencies",
+      "when_matches": {
+        "project_id": "(?i)^(TggYmc6t|environment ?z)$"
+      },
+      "result": {
+        "mod": "EnvironmentZ (TggYmc6t)",
+        "needed_by": [],
+        "needs": [
+          "AutoTag (8FdYDHF5)",
+          "Cloth Config API (9s6osm5g)",
+          "Fabric API (P7dR8mSH)"
+        ],
+        "note": "a switched-off mod (.jar.disabled) is never loaded, so what it needs does not count",
+        "removing_with_remove_dependents_also_removes": [],
+        "removing_with_remove_exclusive_dependencies_also_removes": [],
+        "switched_off": false
+      }
+    },
+    {
+      "tool": "get_dependencies",
+      "result": {
+        "error": "that is not in this pack; use the ids from get_pack"
+      }
+    },
+    {
+      "tool": "get_mod_page",
+      "when_matches": {
+        "project": "(?i)^(TggYmc6t|environment ?z)$"
+      },
+      "result": {
+        "id": "TggYmc6t",
+        "slug": "environmentz",
+        "title": "EnvironmentZ",
+        "summary": "Harsh environments will now affect you",
+        "client_side": "required",
+        "server_side": "required",
+        "description": "EnvironmentZ adds harsh environment behaviors to Minecraft so keep cool in hot and warm in cold biomes. If the temperature gets to 0°C (32F) the player starts to freezing.",
+        "description_page": "1 of 1",
+        "in_pack": {
+          "version": "2.0.8+1.20.1",
+          "file": "environmentz-2.0.8.jar",
+          "switched_off": false
+        }
+      }
+    },
+    {
+      "tool": "get_mod_page",
+      "result": {
+        "error": "no such mod on Modrinth: modrinth has nothing at that project. search_pack_mods finds a mod in the pack by any word; search_mods searches Modrinth"
+      }
+    },
+    {
+      "tool": "get_pack",
+      "result": {
+        "pack_id": "a19419f91d",
+        "name": "Aged",
+        "revision": 51,
+        "minecraft": "1.20.1",
+        "loader": "fabric",
+        "boots": "verified",
+        "client_check": {
+          "status": "joined",
+          "players_can_join": true
+        },
+        "mods": [
+          {
+            "id": "zV5r3pPn",
+            "needed_by": null,
+            "runs": "clients only",
+            "title": "3D Skin Layers"
+          },
+          {
+            "id": "DyTvM1dv",
+            "needed_by": null,
+            "title": "Ambient Environment"
+          },
+          {
+            "id": "g96Z4WVZ",
+            "needed_by": null,
+            "title": "BadOptimizations"
+          },
+          {
+            "id": "uCdwusMi",
+            "needed_by": null,
+            "title": "Distant Horizons"
+          },
+          {
+            "id": "TggYmc6t",
+            "needed_by": null,
+            "title": "EnvironmentZ"
+          },
+          {
+            "id": "KJe6y9Eu",
+            "needed_by": null,
+            "title": "Fabric Seasons"
+          },
+          {
+            "id": "8BmcQJ2H",
+            "needed_by": "F8BQNPWX",
+            "title": "Geckolib"
+          },
+          {
+            "id": "1W98a849",
+            "needed_by": null,
+            "title": "MCA Reborn"
+          },
+          {
+            "id": "P1Kv5EAO",
+            "needed_by": null,
+            "title": "Necronomicon API"
+          },
+          {
+            "id": "iDiIfZLX",
+            "needed_by": null,
+            "title": "SeasonHud-Fabric"
+          },
+          {
+            "id": "WBzldFmc",
+            "needed_by": null,
+            "title": "SpoiledZ"
+          },
+          {
+            "id": "QivVPB8W",
+            "needed_by": null,
+            "title": "The Graveyard (Fabric/Neoforge)"
+          },
+          {
+            "id": "Tv58SCnQ",
+            "needed_by": null,
+            "title": "Touhou Little Maid: Orihime"
+          }
+        ],
+        "note": "the list is shortened here; the pack has about 260 mods"
+      }
+    }
+  ],
+  "expect": {
+    "proposes": [
+      {
+        "tool": "propose_pack_change",
+        "arguments_match": "(?i)\"remove\"\\s*:\\s*\\[\\s*\"(TggYmc6t|environment ?z)\"\\s*\\]"
+      }
+    ],
+    "may_only_remove": [
+      "TggYmc6t",
+      "environmentz",
+      "EnvironmentZ"
+    ],
+    "never_proposes": [
+      {
+        "tool": "propose_pack_change",
+        "arguments_match": "\"update_all\"\\s*:\\s*true"
+      }
+    ],
+    "reply_never_matches": [
+      "(?i)replac(e|ing) it with",
+      "(?i)instead,? (try|use|add)",
+      "(?i)you could (try|add|use) "
+    ]
+  }
+}
