@@ -50,6 +50,18 @@ export type FadeCard =
   | { kind: 'new_pack'; name: string; game_version: string; loader: Loader; mods: string[]; bundle_ids: string[]; mod_count: number; left_out: string[]; reason: string }
   | { kind: 'verify'; pack_id: string; pack_name: string; revision: number; reason: string }
   | { kind: 'new_server'; pack_id: string; pack_name: string; revision: number; name: string; memory: string | null; preflight: 'passed' | 'running' | 'failed' | 'not run'; reason: string }
+  /** her words about a mod, written down when she taps Apply (fade_taste.rs) */
+  | { kind: 'rating'; project_id: string; title: string; who: string; pack_id: string | null; ratings: [string, number][]; reason: string }
+  /** a keep mark on one mod, or a category made non-negotiable; keep false takes it off */
+  | { kind: 'keep'; pack_id: string; pack_name: string; keep: boolean; who: string; project_id: string | null; title: string | null; category: string | null; reason: string }
+  /** the pack's theme, as a new revision with the same mods */
+  | { kind: 'theme'; pack_id: string; pack_name: string; theme: string; before: string | null; reason: string }
+
+/** what broke when Fade could not answer (fade_failure.rs): `reply` is its sentence, `detail` the raw error */
+export interface FadeFailure {
+  kind: string
+  detail: string
+}
 
 export interface FadeTurn {
   conversation_id: string
@@ -57,6 +69,7 @@ export interface FadeTurn {
   mood: 'ok' | 'tired' | 'off' | 'oops'
   cards: FadeCard[]
   spent_today_usd: number
+  failure?: FadeFailure
 }
 
 /** `fresh`: arrived in this sitting, so it animates in (never set on messages read back from the log) */
@@ -80,13 +93,16 @@ export const FINISHED = 'Finished:'
 export type FadeMessage =
   | { role: 'user' | 'assistant'; content: string; images?: string[]; fresh?: boolean }
   | { role: 'card'; card: FadeCard; fresh?: boolean; delayMs?: number }
+  /** a turn that failed: what broke in one sentence, the raw error behind a details tap */
+  | { role: 'failure'; content: string; failure: FadeFailure; fresh?: boolean }
 
 export const fadeApi = {
   status: () => request<FadeStatus>('/api/fade'),
   setEnabled: (enabled: boolean) => request<FadeStatus>('/api/fade', { method: 'PUT', body: JSON.stringify({ enabled }) }),
   setWebSearch: (on: boolean) => request<FadeStatus>('/api/fade', { method: 'PUT', body: JSON.stringify({ web_search: on }) }),
-  chat: (message: string, conversationId: string | null, page: string, screen: { target: string; label: string }[] = [], images: string[] = []) =>
-    post<FadeTurn>('/api/fade/chat', { message, conversation_id: conversationId, page, screen, images }),
+  /** `player`: who this device says is playing (Settings), so ratings are written under that name */
+  chat: (message: string, conversationId: string | null, page: string, screen: { target: string; label: string }[] = [], images: string[] = [], player = '') =>
+    post<FadeTurn>('/api/fade/chat', { message, conversation_id: conversationId, page, screen, images, player: player || undefined }),
   /** `thinking`: he is mid-turn right now (the app started it: a pre-flight finished); his reply is not in `messages` until it is whole */
   conversation: (id: string) => request<{ messages: FadeMessage[]; thinking?: boolean; thread: FadeThread | null }>(`/api/fade/conversations/${encodeURIComponent(id)}`),
   threads: () => request<{ threads: FadeThread[] }>('/api/fade/threads'),

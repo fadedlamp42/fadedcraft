@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router-dom'
 import { api } from '../../api'
 import { bundlesApi } from '../../bundlesApi'
 import type { FadeCard } from '../../fadeApi'
+import { LIKING, strengthWords, tasteApi } from '../../tasteApi'
 import { Button, useToast } from '../../ui'
 import { upgradeApi } from '../../upgradeApi'
 
@@ -108,6 +109,24 @@ export function CardView({ card, onDone, conversationId }: {
       if (card.kind === 'command') {
         const result = await api.command(card.server_id, card.command)
         return `ran "${card.command}" on ${card.server_name}${result.output.trim() ? `: ${result.output.trim()}` : ''}`
+      }
+      if (card.kind === 'rating') {
+        for (const [word, strength] of card.ratings) await tasteApi.rate({ project_id: card.project_id, title: card.title, word, strength, who: card.who, pack_id: card.pack_id })
+        return `saved ${card.who}'s rating of ${card.title}: ${card.ratings.map(([word, strength]) => `${word} ${strength}`).join(', ')}`
+      }
+      if (card.kind === 'keep' && card.category) {
+        if (card.keep) await tasteApi.protectCategory(card.category, card.who)
+        if (!card.keep) await tasteApi.unprotectCategory(card.category)
+        return card.keep ? `made ${card.category} non-negotiable in every pack` : `took ${card.category} off the non-negotiable list`
+      }
+      if (card.kind === 'keep') {
+        if (card.project_id && card.keep) await tasteApi.keep(card.pack_id, card.project_id, card.who)
+        if (card.project_id && !card.keep) await tasteApi.unkeep(card.pack_id, card.project_id)
+        return card.keep ? `kept ${card.title} in ${card.pack_name}: Fade never removes it` : `stopped keeping ${card.title} in ${card.pack_name}`
+      }
+      if (card.kind === 'theme') {
+        const result = await tasteApi.setTheme(card.pack_id, card.theme)
+        return `set the theme of ${card.pack_name} as r${result.revision}`
       }
       const result = await api.saveSettings(card.server_id, { properties: card.properties, then: 'save' })
       return result.outcome
@@ -233,6 +252,34 @@ export function CardView({ card, onDone, conversationId }: {
       {card.kind === 'command' && (
         <div className="mt-1.5 text-xs text-zinc-300">
           On {card.server_name}, run: <code className="block mt-1 rounded bg-ink-950 px-2 py-1 font-mono break-all text-zinc-100" data-testid="fade-command">{card.command}</code>
+        </div>
+      )}
+      {card.kind === 'rating' && (
+        <ul className="mt-1.5 flex flex-col gap-0.5 text-xs text-zinc-300" data-testid="card-rating">
+          <li className="text-zinc-400">
+            {card.title}, by {card.who}
+            {card.pack_id ? ', only in this pack' : ''}:
+          </li>
+          {card.ratings.map(([word, strength]) => (
+            <li key={word}>
+              {word === LIKING ? 'how much I like it' : word}: <span className="font-semibold text-zinc-100">{strength}</span> ({strengthWords(strength)})
+            </li>
+          ))}
+        </ul>
+      )}
+      {card.kind === 'keep' && (
+        <div className="mt-1.5 text-xs text-zinc-300" data-testid="card-keep">
+          {card.category && card.keep && `Make ${card.category} non-negotiable: Fade never removes a mod in it, in any pack`}
+          {card.category && !card.keep && `Take ${card.category} off the non-negotiable list`}
+          {!card.category && card.keep && `Keep ${card.title} in ${card.pack_name}: Fade never removes it`}
+          {!card.category && !card.keep && `Stop keeping ${card.title} in ${card.pack_name}`}
+        </div>
+      )}
+      {card.kind === 'theme' && (
+        <div className="mt-1.5 flex flex-col gap-0.5 text-xs" data-testid="card-theme">
+          {card.before && <div className="text-zinc-500 line-through">{card.before}</div>}
+          <div className="text-zinc-100">{card.theme}</div>
+          <div className="text-zinc-500">A new revision of {card.pack_name} with the same mods; every mod is scored against it.</div>
         </div>
       )}
       {state === 'waiting' ? (

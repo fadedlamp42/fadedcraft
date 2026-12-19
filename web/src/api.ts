@@ -150,6 +150,8 @@ export interface RevisionSummary {
   loader: Loader
   mod_count: number
   verification: Verification | null
+  /** what the pack is for, in the player's words; part of the revision */
+  theme?: string | null
 }
 
 export interface Revision {
@@ -159,6 +161,7 @@ export interface Revision {
   created_at: string
   lockfile: Lockfile
   verification: Verification | null
+  theme?: string | null
 }
 
 export interface Pack {

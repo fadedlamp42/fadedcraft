@@ -9,7 +9,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { Components } from 'react-markdown'
 import { useLocation } from 'react-router-dom'
 import { screenSnapshot, type DriveStep } from '../../fadeDrive'
-import { fadeApi, FINISHED, type FadeMessage, type FadeTurn } from '../../fadeApi'
+import { fadeApi, FINISHED, type FadeFailure, type FadeMessage, type FadeTurn } from '../../fadeApi'
+import { currentPlayer } from '../../player'
 import { CardView } from './FadeCard'
 import { CopyButton } from '../CopyButton'
 import FadeComposer from './FadeComposer'
@@ -58,6 +59,24 @@ const replyComponents: Components = {
 /** the face an emoticon in his reply asks for (:D, ;), :3 ...), if any */
 export function faceFor(reply: string): Pose | null {
   return EMOTICON_POSES.find(([pattern]) => pattern.test(reply))?.[1] ?? null
+}
+
+/** a turn that failed: what broke, plainly, with the raw error one tap away (never a joke: 12-17 looked like an empty wallet) */
+export function FailureNote({ sentence, failure }: { sentence: string; failure: FadeFailure }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="max-w-[85%] self-start rounded-2xl border border-red-500/30 bg-red-950/30 px-3 py-2 text-sm text-red-100" data-testid="fade-failure" data-kind={failure.kind}>
+      <div>{sentence}</div>
+      <button type="button" className="mt-1 min-h-11 text-xs text-red-300 underline" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="fade-failure-details">
+        {open ? 'Hide details' : 'Details'}
+      </button>
+      {open && (
+        <pre className="mt-1 max-h-48 overflow-auto rounded-lg bg-ink-950 p-2 text-xs break-all whitespace-pre-wrap text-zinc-300">
+          {failure.kind}: {failure.detail}
+        </pre>
+      )}
+    </div>
+  )
 }
 
 function Screenshots({ images }: { images: string[] }) {
@@ -130,7 +149,7 @@ export default function FadeChat({ onClose, onDrive, onFace, initialThread, poll
   }, [messages, showThreads])
 
   const send = useMutation({
-    mutationFn: ({ text, images }: { text: string; images: string[] }) => fadeApi.chat(text, conversationId, describePage(location.pathname), screenSnapshot(), images),
+    mutationFn: ({ text, images }: { text: string; images: string[] }) => fadeApi.chat(text, conversationId, describePage(location.pathname), screenSnapshot(), images, currentPlayer()),
     onMutate: ({ text, images }) => {
       // this screen is about to add to the thread itself: the server's count is unknown until the turn is over
       seenOnServer.current = null
@@ -152,7 +171,8 @@ export default function FadeChat({ onClose, onDrive, onFace, initialThread, poll
       setTimeout(refreshThread, NAMING_DELAY_MS)
       // cards appear once his words have
       const delayMs = revealTiming(countWords(turn.reply)).totalMs
-      setMessages((all) => [...all, { role: 'assistant', content: turn.reply, fresh: true }, ...turn.cards.map((card) => ({ role: 'card' as const, card, fresh: true, delayMs }))])
+      const said: FadeMessage = turn.failure ? { role: 'failure', content: turn.reply, failure: turn.failure, fresh: true } : { role: 'assistant', content: turn.reply, fresh: true }
+      setMessages((all) => [...all, said, ...turn.cards.map((card) => ({ role: 'card' as const, card, fresh: true, delayMs }))])
       const madeFace = faceFor(turn.reply)
       if (madeFace) {
         setFace(madeFace)
@@ -163,10 +183,12 @@ export default function FadeChat({ onClose, onDrive, onFace, initialThread, poll
       // a beat to read his reply, then he takes over
       if (driving && driving.kind === 'drive') setTimeout(() => onDrive?.(driving.steps), 900)
     },
-    onError: () => {
+    onError: (error) => {
       ownTurnEndedAt.current = Date.now()
       setMood('oops')
-      setMessages((all) => [...all, { role: 'assistant', content: "Oops, I couldn't reach my ghost brain. Is fadedcraft still running?" }])
+      // the request itself failed: the app did not answer, so nothing on the server says why
+      const failure: FadeFailure = { kind: 'app_unreachable', detail: String(error) }
+      setMessages((all) => [...all, { role: 'failure', content: "Couldn't reach fadedcraft: the request failed before Fade could answer. Is it still running?", failure, fresh: true }])
     },
   })
   // the app writes into the thread too (a pre-flight Fade started reports back when it finishes, and he answers):
@@ -208,7 +230,7 @@ export default function FadeChat({ onClose, onDrive, onFace, initialThread, poll
         <div className="scrollbar-thin flex flex-1 flex-col gap-2 overflow-y-auto p-3">
           {messages.length === 0 && (
             <div className="text-sm text-zinc-400">
-              Hi! Ask me to find mods, explain what a pack does, figure out why a server crashed, or set up a new server. Stuck on a screen? Attach a screenshot and I'll take a look.
+              Ask me to find mods, explain what a pack or mod does, figure out why a server crashed, or set up a server. Stuck on a screen? Attach a screenshot.
             </div>
           )}
           {messages.map((message, index) =>
@@ -220,6 +242,8 @@ export default function FadeChat({ onClose, onDrive, onFace, initialThread, poll
               ) : (
                 <CardView key={index} card={message.card} onDone={applied} conversationId={conversationId} />
               )
+            ) : message.role === 'failure' ? (
+              <FailureNote key={index} sentence={message.content} failure={message.failure} />
             ) : message.role === 'user' && message.content.startsWith(FINISHED) ? (
               // the app's own report, not something the person typed
               <div key={index} className="self-center rounded-full border border-ink-600 px-3 py-1 text-center text-xs text-zinc-400" data-testid="fade-app-report">

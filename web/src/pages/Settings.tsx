@@ -1,12 +1,52 @@
-// app-wide settings. for now: the one switch for every ai feature (Fade), his web
-// search on its own (only when the machine has a key), and what he has spent today
+// app-wide settings: the one switch for every ai feature (Fade), his web search on
+// its own (only when the machine has a key), what he has spent today, who is
+// playing on this device, and the kinds of mods she wants in any pack
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
 import { fadeApi } from '../fadeApi'
 import FadeGhost from '../components/fade/FadeGhost'
-import { Card } from '../ui'
+import PlayerPicker from '../components/taste/PlayerPicker'
+import { usePlayer } from '../player'
+import { CATEGORY_WORDS, tasteApi } from '../tasteApi'
+import { Card, useToast } from '../ui'
 import { useTitle } from '../title'
+
+/** Modrinth categories she calls non-negotiable: Fade never removes a mod in one, from any pack */
+function NonNegotiable() {
+  const [player] = usePlayer()
+  const toast = useToast()
+  const queryClient = useQueryClient()
+  const taste = useQuery({ queryKey: ['taste'], queryFn: tasteApi.overview })
+  const toggle = useMutation({
+    mutationFn: ({ category, on }: { category: string; on: boolean }) => (on ? tasteApi.protectCategory(category, player) : tasteApi.unprotectCategory(category)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['taste'] }),
+    onError: (error) => toast('red', String(error)),
+  })
+  const protectedNow = taste.data?.categories ?? []
+  return (
+    <Card className="flex flex-col gap-3 p-4" data-testid="non-negotiable">
+      <div>
+        <div className="font-semibold text-zinc-100">Non-negotiable in any pack</div>
+        <div className="mt-1 text-sm text-zinc-400">Fade never removes a mod in a ticked category unless you name that mod yourself. A single mod is kept with the lock on its pack's mod list.</div>
+      </div>
+      {!player && <div className="text-sm text-amber-300">Say who's playing on this device first.</div>}
+      <div className="grid gap-1 sm:grid-cols-2">
+        {Object.entries(CATEGORY_WORDS).map(([category, words]) => {
+          const set = protectedNow.find((entry) => entry.category === category)
+          return (
+            <label key={category} className="flex items-center gap-2 text-sm text-zinc-200" data-testid={`category-${category}`}>
+              <input type="checkbox" checked={!!set} disabled={!player || toggle.isPending} onChange={(event) => toggle.mutate({ category, on: event.target.checked })} />
+              <span>
+                <span className="capitalize">{category}</span> <span className="text-zinc-500">({words}{set ? `, by ${set.who}` : ''})</span>
+              </span>
+            </label>
+          )
+        })}
+      </div>
+    </Card>
+  )
+}
 
 export default function Settings() {
   const queryClient = useQueryClient()
@@ -24,6 +64,12 @@ export default function Settings() {
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-bold tracking-tight text-zinc-50 md:text-3xl">Settings</h1>
+      <Card className="flex flex-col gap-2 p-4" data-testid="player-settings">
+        <div className="font-semibold text-zinc-100">Who's playing on this device</div>
+        <PlayerPicker compact={false} />
+        <div className="text-xs text-zinc-500">Ratings, keep marks and what you tell Fade are saved under this name. Each device says it once.</div>
+      </Card>
+      <NonNegotiable />
       <Card className="flex flex-col gap-4 p-4" data-testid="ai-settings">
         <div className="flex items-start gap-4">
           <FadeGhost pose={fade?.enabled ? 'happy' : 'sad'} pixel={3} particles={!!fade?.enabled} />

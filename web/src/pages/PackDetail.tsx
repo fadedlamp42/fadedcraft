@@ -23,6 +23,9 @@ import { ClientCheckPanel } from '../components/ClientCheckPanel'
 import PackDependencies from '../components/PackDependencies'
 import PackName from '../components/PackName'
 import { CopyButton } from '../components/CopyButton'
+import { FitBadge, KeepToggle, OverlapsCard, ThemePanel } from '../components/taste/PackTastePanels'
+import RateMods from '../components/taste/RateMods'
+import { tasteApi } from '../tasteApi'
 import { useTitle } from '../title'
 
 function VerificationPanel({ revision, onFix, fixing }: { revision: Revision; onFix: (fix: Fix) => void; fixing: Fix | null }) {
@@ -108,7 +111,8 @@ export default function PackDetail() {
   const toast = useToast()
   const queryClient = useQueryClient()
   const openMod = useOpenMod()
-  const [tab, setTab] = useState<'mods' | 'dependencies' | 'summary' | 'bundles' | 'history' | 'retarget'>('mods')
+  const [tab, setTab] = useState<'mods' | 'rate' | 'dependencies' | 'summary' | 'bundles' | 'history' | 'retarget'>('mods')
+  const [sortByFit, setSortByFit] = useState(false)
   const [viewing, setViewing] = useState<number | null>(null)
   const pack = useQuery({ queryKey: ['pack', id], queryFn: () => api.pack(id), refetchInterval: 4000 })
   const latest = pack.data?.pack.latest_revision ?? 0
@@ -120,10 +124,13 @@ export default function PackDetail() {
     queryFn: () => api.revision(id, number),
     enabled: number > 0,
   })
+  // keep marks, fit scores, overlaps and ratings belong to the newest revision
+  const taste = useQuery({ queryKey: ['pack-taste', id], queryFn: () => tasteApi.packTaste(id), refetchInterval: 30_000 })
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['pack', id] })
     queryClient.invalidateQueries({ queryKey: ['packs'] })
     queryClient.invalidateQueries({ queryKey: ['revision', id] })
+    queryClient.invalidateQueries({ queryKey: ['pack-taste', id] })
   }
   const remove = useMutation({
     mutationFn: (projectId: string) => api.commit(id, { remove: [projectId] }),
@@ -194,8 +201,12 @@ export default function PackDetail() {
   const lockfile = revision.data.lockfile
   const isLatest = number === latest
   const titleOf = (projectId: string | null) => lockfile.mods.find((mod) => mod.project_id === projectId)?.title ?? projectId
-  const chosen = lockfile.mods.filter((mod) => !mod.required_by)
-  const dependencies = lockfile.mods.filter((mod) => mod.required_by)
+  const tasteOf = (projectId: string) => (isLatest ? taste.data?.mods?.find((entry) => entry.project_id === projectId) : undefined)
+  // lowest fit first, so what does not belong is on top; mods without a score keep their place at the end
+  const byFit = (mods: typeof lockfile.mods) => (sortByFit ? [...mods].sort((a, b) => (tasteOf(a.project_id)?.fit?.score ?? 11) - (tasteOf(b.project_id)?.fit?.score ?? 11)) : mods)
+  const chosen = byFit(lockfile.mods.filter((mod) => !mod.required_by))
+  const dependencies = byFit(lockfile.mods.filter((mod) => mod.required_by))
+  const hasFits = !!taste.data?.mods?.some((entry) => entry.fit)
   const verifying = revision.data.verification?.status === 'running'
 
   return (
@@ -228,6 +239,9 @@ export default function PackDetail() {
             {revision.data.verification?.status !== 'running' && <ClientBadge client={revision.data.verification?.client} />}
           </div>
           {pack.data.pack.description && <p className="mt-2 max-w-2xl text-sm text-zinc-400">{pack.data.pack.description}</p>}
+          <div className="mt-2">
+            <ThemePanel key={`${number}-${revision.data.theme ?? ''}`} packId={id} theme={revision.data.theme ?? null} editable={isLatest} onChanged={refresh} />
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <div className="flex items-center gap-2 rounded-lg border border-ink-600 bg-ink-800 pr-3">
@@ -278,7 +292,7 @@ export default function PackDetail() {
       )}
 
       <div className="scrollbar-thin flex gap-1 overflow-x-auto border-b border-ink-700">
-        {(['mods', 'dependencies', 'summary', 'bundles', 'history', 'retarget'] as const).map((name) => (
+        {(['mods', 'rate', 'dependencies', 'summary', 'bundles', 'history', 'retarget'] as const).map((name) => (
           <button
             key={name}
             data-testid={`tab-${name}`}
@@ -288,12 +302,19 @@ export default function PackDetail() {
               tab === name ? 'border-grass-400 text-zinc-50' : 'border-transparent text-zinc-400 hover:text-zinc-200',
             )}
           >
-            {name === 'retarget' ? 'Change version' : name}
+            {name === 'retarget' ? 'Change version' : name === 'rate' ? 'Rate mods' : name}
           </button>
         ))}
       </div>
 
+      {tab === 'mods' && isLatest && <OverlapsCard overlaps={taste.data?.overlaps ?? []} unread={taste.data?.unread ?? 0} />}
       {tab === 'mods' && isLatest && <ServerOnlySuggestions packId={id} revision={number} onChanged={refresh} />}
+      {tab === 'mods' && isLatest && hasFits && (
+        <label className="flex items-center gap-2 self-start text-sm text-zinc-400">
+          <input type="checkbox" data-testid="sort-by-fit" checked={sortByFit} onChange={(event) => setSortByFit(event.target.checked)} /> lowest fit with the theme first
+        </label>
+      )}
+      {tab === 'rate' && <RateMods packId={id} onChanged={refresh} />}
       {tab === 'mods' && (
         <Card className="divide-y divide-ink-700">
           {lockfile.mods.length === 0 && (
@@ -301,30 +322,47 @@ export default function PackDetail() {
               No mods yet. <Link className="text-grass-300 hover:underline" to="/discover">Add some from Discover.</Link>
             </div>
           )}
-          {[...chosen, ...dependencies].map((mod) => (
-            <div key={mod.project_id} className="flex items-center gap-4 px-4 py-3" data-testid={`mod-${mod.slug}`}>
-              <ModIcon url={mod.icon_url} title={mod.title} />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <button data-testid={`open-${mod.slug}`} onClick={() => openMod(mod.slug)} className="text-left font-medium text-zinc-100 hover:text-grass-300">
-                    {mod.title}
-                  </button>
-                  {mod.required_by && <Badge tone="violet">needed by {titleOf(mod.required_by)}</Badge>}
-                  {mod.file_name.endsWith('.disabled') && <Badge testId={`off-${mod.slug}`}>switched off</Badge>}
+          {[...chosen, ...dependencies].map((mod) => {
+            const liked = tasteOf(mod.project_id)
+            return (
+              <div key={mod.project_id} className="flex items-center gap-4 px-4 py-3" data-testid={`mod-${mod.slug}`}>
+                <ModIcon url={mod.icon_url} title={mod.title} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <button data-testid={`open-${mod.slug}`} onClick={() => openMod(mod.slug)} className="text-left font-medium text-zinc-100 hover:text-grass-300">
+                      {mod.title}
+                    </button>
+                    {mod.required_by && <Badge tone="violet">needed by {titleOf(mod.required_by)}</Badge>}
+                    {mod.file_name.endsWith('.disabled') && <Badge testId={`off-${mod.slug}`}>switched off</Badge>}
+                    <FitBadge fit={liked?.fit ?? null} />
+                    {liked?.protected && !liked.kept && (
+                      <span title={liked.protected}>
+                        <Badge tone="violet">protected</Badge>
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 truncate font-mono text-xs text-zinc-500">
+                    {mod.version_number} · {mod.file_name} · {(mod.size / 1e6).toFixed(1)} MB
+                  </div>
                 </div>
-                <div className="mt-0.5 truncate font-mono text-xs text-zinc-500">
-                  {mod.version_number} · {mod.file_name} · {(mod.size / 1e6).toFixed(1)} MB
-                </div>
+                {isLatest ? <PlacementPicker packId={id} mod={mod} onChanged={refresh} /> : <SideBadges client={mod.client_side} server={mod.server_side} />}
+                {isLatest && <VersionPicker packId={id} lockfile={lockfile} mod={mod} onChanged={refresh} />}
+                {isLatest && liked && <KeepToggle packId={id} mod={liked} onChanged={refresh} />}
+                {isLatest && !mod.required_by && !liked?.kept && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    data-testid={`remove-${mod.slug}`}
+                    busy={remove.isPending && remove.variables === mod.project_id}
+                    // a mod in a non-negotiable category can still go by her own hand, once she says so
+                    onClick={() => (!liked?.protected || confirm(`${liked.protected}. Remove it anyway?`)) && remove.mutate(mod.project_id)}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                )}
               </div>
-              {isLatest ? <PlacementPicker packId={id} mod={mod} onChanged={refresh} /> : <SideBadges client={mod.client_side} server={mod.server_side} />}
-              {isLatest && <VersionPicker packId={id} lockfile={lockfile} mod={mod} onChanged={refresh} />}
-              {isLatest && !mod.required_by && (
-                <Button size="sm" variant="ghost" data-testid={`remove-${mod.slug}`} busy={remove.isPending && remove.variables === mod.project_id} onClick={() => remove.mutate(mod.project_id)}>
-                  <Trash2 className="size-3.5" />
-                </Button>
-              )}
-            </div>
-          ))}
+            )
+          })}
         </Card>
       )}
       {tab === 'dependencies' && <PackDependencies packId={id} revision={number} editable={isLatest} onChanged={refresh} />}

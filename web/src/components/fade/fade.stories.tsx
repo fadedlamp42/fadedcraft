@@ -502,3 +502,63 @@ export const HeRunsServersAndTestFlights = meta.story({
     await waitFor(() => expect(requests.find((request) => request.path === '/api/servers/s1/stop')?.body).toEqual({ delay_seconds: 30, announce: true }))
   },
 })
+
+/** the 12-17 outage, as she would see it now: what broke, and the raw error one tap away */
+const refused: FadeTurn = {
+  conversation_id: 'c9',
+  reply: 'DeepSeek refused the request (400): insufficient tool messages following tool_calls message.',
+  mood: 'oops',
+  cards: [],
+  spent_today_usd: 0.4,
+  failure: { kind: 'refused', detail: 'deepseek said 400 Bad Request: insufficient tool messages following tool_calls message' },
+}
+
+export const AFailureSaysWhatBroke = meta.story({
+  globals: atPhoneSize,
+  parameters: { api: { 'POST /api/fade/chat': refused } },
+  render: () => <FadeChat onClose={() => {}} />,
+  play: async ({ canvasElement }) => {
+    localStorage.removeItem('fade-conversation')
+    const canvas = within(canvasElement)
+    await userEvent.type(canvas.getByTestId('fade-input'), 'get rid of temprature mod')
+    await userEvent.click(canvas.getByTestId('fade-send'))
+    const failure = await canvas.findByTestId('fade-failure')
+    await expect(failure).toHaveTextContent('DeepSeek refused the request (400)')
+    await expect(failure).not.toHaveTextContent(/ghost brain|fizzled/)
+    await userEvent.click(canvas.getByTestId('fade-failure-details'))
+    await expect(failure).toHaveTextContent('refused: deepseek said 400 Bad Request')
+    await expectPhoneFriendly()
+  },
+})
+
+export const HeWritesDownWhatSheSaid = meta.story({
+  beforeEach: () => localStorage.setItem('fadedcraft.player', 'Bri'),
+  parameters: {
+    api: {
+      'POST /api/fade/chat': {
+        conversation_id: 'c10',
+        reply: 'Noted: AppleSkin as a pain, 8. Tap Apply to save it.',
+        mood: 'ok',
+        cards: [{ kind: 'rating', project_id: 'EsAfCjCV', title: 'AppleSkin', who: 'Bri', pack_id: null, ratings: [['liking', 2], ['a pain', 8]], reason: 'She finds the hunger numbers annoying' }],
+        spent_today_usd: 0.002,
+      },
+      'PUT /api/taste/ratings': { ratings: [] },
+    },
+  },
+  render: () => <FadeChat onClose={() => {}} />,
+  play: async ({ canvasElement }) => {
+    localStorage.removeItem('fade-conversation')
+    const canvas = within(canvasElement)
+    await userEvent.type(canvas.getByTestId('fade-input'), 'i hate the appleskin numbers')
+    await userEvent.click(canvas.getByTestId('fade-send'))
+    // the chat says who is talking, so the rating is written under her name
+    await waitFor(() => expect(requests.find((request) => request.path === '/api/fade/chat')?.body).toMatchObject({ player: 'Bri' }))
+    const card = await canvas.findByTestId('fade-card-rating')
+    await expect(card).toHaveTextContent('how much I like it: 2 (not for me)')
+    await userEvent.click(within(card).getByTestId('fade-apply'))
+    await waitFor(() => expect(requests.filter((request) => request.method === 'PUT' && request.path === '/api/taste/ratings').map((request) => request.body)).toEqual([
+      { project_id: 'EsAfCjCV', title: 'AppleSkin', word: 'liking', strength: 2, who: 'Bri', pack_id: null },
+      { project_id: 'EsAfCjCV', title: 'AppleSkin', word: 'a pain', strength: 8, who: 'Bri', pack_id: null },
+    ]))
+  },
+})

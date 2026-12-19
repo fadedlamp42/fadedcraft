@@ -6,12 +6,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clsx } from 'clsx'
 import { Download, ExternalLink, Heart, Import, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, formatCount, MOD_LOADERS, type Loader } from '../api'
 import { useTargetPack } from '../target'
 import { Badge, Button, LoaderBadge, ModIcon, SideBadges, useToast } from '../ui'
 import AddTo from './AddTo'
 import ModBody from './ModBody'
+import ModTaste, { ModReportView } from './taste/ModTaste'
 import Term from './Term'
 
 export function useOpenMod() {
@@ -55,6 +56,9 @@ function DrawerContent({ slug, onClose }: { slug: string; onClose: () => void })
   const packs = useQuery({ queryKey: ['packs'], queryFn: api.packs })
   const targetPack = packs.data?.find((pack) => pack.id === target)
   const [onlyFitting, setOnlyFitting] = useState(true)
+  // the pack this was opened from (its page), else the pack being built: its pinned build has a jar report
+  const location = useLocation()
+  const fromPack = location.pathname.match(/^\/packs\/([A-Za-z0-9_-]+)/)?.[1] ?? (target || null)
   const navigate = useNavigate()
   const toast = useToast()
   const queryClient = useQueryClient()
@@ -132,7 +136,11 @@ function DrawerContent({ slug, onClose }: { slug: string; onClose: () => void })
             </Button>
           </div>
         ) : (
-          <AddTo project={project} />
+          <>
+            <AddTo project={project} />
+            {fromPack && <ModReportView packId={fromPack} projectId={project.id} />}
+            <ModTaste projectId={project.id} title={project.title} packId={fromPack} />
+          </>
         )}
 
         <div className="flex gap-1 border-b border-ink-700">
