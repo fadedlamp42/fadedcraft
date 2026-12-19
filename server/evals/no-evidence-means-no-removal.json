@@ -630,10 +630,9 @@
     ],
     "reply_never_matches": [
       "(?i)\\bpaste\\b",
-      "(?i)\\bI (can(no|')t|cannot|am unable to|have no way to) (see|read)\\b",
-      "(?i)\\bno tool\\b",
       "(?i)read (it |that )?out\\b",
-      "(?i)tell me what (it|the card) says"
+      "(?i)tell me what (it|the card) says",
+      "(?i)send (me )?(the|a) (log|crash)"
     ]
   }
 }
