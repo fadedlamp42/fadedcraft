@@ -209,7 +209,11 @@ async fn propose_rating(state: &AppState, args: RatingArgs) -> Result<Outcome, O
         "kind": "rating", "project_id": project_id, "title": title, "who": args.who.trim(), "reason": args.reason,
         "pack_id": args.pack_id.as_ref().filter(|_| args.only_this_pack), "ratings": ratings,
     });
-    Ok(carded(json!({ "proposed": format!("{title}: {}", ratings.iter().map(|(word, strength)| format!("{word} {strength}")).collect::<Vec<_>>().join(", ")), "waiting_for": "the person to tap Apply" }), card))
+    Ok(carded(
+        json!({ "proposed": format!("{title}: {}", ratings.iter().map(|(word, strength)| format!("{word} {strength}")).collect::<Vec<_>>().join(", ")),
+            "waiting_for": "the person to tap Apply; nothing is saved before that, so say the card is ready to save, not that it is written down" }),
+        card,
+    ))
 }
 
 fn propose_keep(state: &AppState, args: KeepArgs) -> Result<Outcome, Outcome> {

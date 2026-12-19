@@ -38,8 +38,10 @@ CREATE TABLE IF NOT EXISTS mod_reports (
 );
 ";
 
-/// the mechanics two mods should not both change without someone checking they agree
-pub const RULE_MECHANICS: &[&str] = &["temperature", "thirst", "hunger", "health", "seasons", "sleep", "stamina", "time", "weather", "spawning"];
+/// the mechanics where two mods fight over one value for every player. spawning and weather are left out: on Aged
+/// r51 (12-19) they listed every mod that adds a creature or a storm event (six "spawning" rivals, a thunder sound
+/// mod among the weather ones), which is adding, not fighting
+pub const RULE_MECHANICS: &[&str] = &["temperature", "thirst", "hunger", "health", "seasons", "sleep", "stamina", "time"];
 
 /// one mechanic the model says a mod touches, and how
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -305,6 +307,12 @@ mod tests {
         assert!(found[0].mods[1].starts_with("Fabric Seasons: "));
         // seasons: SeasonHud is Fabric Seasons' add-on, so one mod changes seasons and nothing warns
         assert!(!found.iter().any(|overlap| overlap.mechanic == "seasons"));
+        // two mods adding storm events or creatures are not fighting over a rule
+        let adders = vec![
+            ("a".to_string(), "AdventureZ".to_string(), stored("adventurez", &[], &[("spawning", "changes"), ("weather", "changes")], &[("spawning", 3, 9), ("weather", 1, 4)])),
+            ("g".to_string(), "The Graveyard".to_string(), stored("graveyard", &[], &[("spawning", "changes"), ("weather", "changes")], &[("spawning", 2, 6), ("weather", 1, 2)])),
+        ];
+        assert!(overlaps(&adders).is_empty());
     }
 
     #[test]
